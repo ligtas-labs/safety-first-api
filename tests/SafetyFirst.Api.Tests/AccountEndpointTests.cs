@@ -33,8 +33,11 @@ public sealed class AccountEndpointTests
             ApplicationName = typeof(Program).Assembly.GetName().Name, EnvironmentName = "Testing"
         });
         builder.Configuration.Sources.Clear();
+        var delivery = new TestMailHandler();
+        builder.Services.AddHttpClient("").ConfigurePrimaryHttpMessageHandler(() => delivery);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
+            ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = "school@example.test", ["WebOrigin"] = "https://web.example.test",
             ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = issuer + "/test/auth"
         });
         builder.WebHost.UseTestServer();
@@ -106,5 +109,35 @@ public sealed class AccountEndpointTests
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/classes/{classId}/enrollments/{request}/approve", null)).StatusCode);
         var directory = await client.GetFromJsonAsync<JsonElement>("/api/organization/directory");
         Assert.Equal("Sam", directory.GetProperty("classes")[0].GetProperty("roster")[0].GetProperty("displayName").GetString());
+        var invitedSubject = Guid.NewGuid().ToString();
+        var invitedEmail = invitedSubject + "@example.test";
+        db.Add(new SafetyFirst.Api.Features.Identity.UserAccount { Email = invitedEmail,
+            DisplayName = "Invited teacher", Role = "teacher", NeonAuthSubject = invitedSubject });
+        await db.SaveChangesAsync();
+        var invitation = await client.PostAsJsonAsync("/api/organization/invitations", new { email = invitedEmail });
+        Assert.Equal(HttpStatusCode.Accepted, invitation.StatusCode);
+        Assert.Equal(invitedEmail, delivery.Recipient);
+        var accept = new { token = delivery.Code };
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/organization/invitations/accept", accept)).StatusCode);
+        subject = invitedSubject;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        for (var i = 0; i < 2; i++)
+            Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/organization/invitations/accept", accept)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/organization/directory")).StatusCode);
+    }
+
+    private sealed class TestMailHandler : HttpMessageHandler
+    {
+        public string? Code { get; private set; }
+        public string? Recipient { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("https://api.resend.com/emails", request.RequestUri!.ToString());
+            Assert.Equal("fixture", request.Headers.Authorization!.Parameter);
+            var message = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            Recipient = message.GetProperty("to")[0].GetString();
+            Code = message.GetProperty("text").GetString()!.Split("#token=")[1];
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
     }
 }

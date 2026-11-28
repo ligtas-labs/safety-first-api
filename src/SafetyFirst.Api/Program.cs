@@ -40,6 +40,7 @@ public partial class Program
                 policy.WithOrigins(webOrigin).AllowAnyHeader().WithMethods("GET", "POST", "PATCH")));
         }
         builder.Services.AddNeonAuthentication(builder.Configuration);
+        builder.Services.AddHttpClient();
         builder.Services.AddControllers();
         builder.Services.AddOpenApi();
 

@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using System.Net;
-using System.Net.Mail;
+using System.Net.Http.Json;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
@@ -12,7 +12,7 @@ using SafetyFirst.Api.Data;
 namespace SafetyFirst.Api.Features.Organizations;
 
 [Authorize, ApiController, Route("api/organization/invitations")]
-public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfiguration config) : ControllerBase
+public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfiguration config, IHttpClientFactory http) : ControllerBase
 {
     [HttpPost]
     public async Task<IActionResult> Invite(InvitationAddress input, CancellationToken ct)
@@ -20,9 +20,9 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         var manager = await db.CallerMembership(User).Where(m => m.IsManager && m.User.Role == "teacher")
             .Select(m => new { m.OrganizationId, m.Organization.Name }).SingleOrDefaultAsync(ct);
         if (manager is null) return Forbid();
-        var host = config["InvitationEmail:Host"];
-        var from = config["InvitationEmail:From"];
-        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(from)
+        var key = config["RESEND_API_KEY"];
+        var from = config["RESEND_FROM_EMAIL"];
+        if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(from)
             || !Uri.TryCreate(config["WebOrigin"], UriKind.Absolute, out var origin) || origin.Scheme != "https")
             return StatusCode(503);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -30,14 +30,21 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
             Email = input.Email.Trim().ToLowerInvariant(), TokenHash = Hash(token), ExpiresAt = DateTimeOffset.UtcNow.AddDays(3) };
         db.Add(invitation);
         await db.SaveChangesAsync(ct);
-        using var smtp = new SmtpClient(host, config.GetValue("InvitationEmail:Port", 587)) { EnableSsl = true };
-        if (config["InvitationEmail:Username"] is { Length: > 0 } username)
-            smtp.Credentials = new NetworkCredential(username, config["InvitationEmail:Password"]);
         var link = new Uri(origin, "/invite#token=" + token);
-        using var mail = new MailMessage(from, invitation.Email, "Safety First teacher invitation",
-            $"You have been invited to join {manager.Name} as a teacher. Sign in with this email address and accept within three days: {link}");
-        try { await smtp.SendMailAsync(mail, ct); }
-        catch (SmtpException) { return StatusCode(503); }
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        request.Headers.Add("Idempotency-Key", invitation.Id.ToString());
+        request.Content = JsonContent.Create(new { from, to = new[] { invitation.Email },
+            subject = "Safety First teacher invitation",
+            text = $"You have been invited to join {manager.Name} as a teacher. Sign in with this email address and accept within three days: {link}" });
+        try
+        {
+            using var client = http.CreateClient();
+            using var delivery = await client.SendAsync(request, ct);
+            if (!delivery.IsSuccessStatusCode) return StatusCode(503);
+        }
+        catch (HttpRequestException) { return StatusCode(503); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return StatusCode(503); }
         return Accepted();
     }
 
