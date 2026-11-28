@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Health;
+using SafetyFirst.Api.Features.Identity;
 using Scalar.AspNetCore;
 
 var printPostgresVersion = args is ["--postgres-version"];
@@ -32,6 +33,7 @@ public partial class Program
         var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
         builder.Services.AddDbContext<SafetyFirstDbContext>(options => options.UseNpgsql(connectionString));
         builder.Services.AddSingleton<IPostgresReadinessProbe, PostgresReadinessProbe>();
+        builder.Services.AddNeonAuthentication(builder.Configuration);
         builder.Services.AddControllers();
         builder.Services.AddOpenApi();
 
@@ -43,6 +45,7 @@ public partial class Program
         }
 
         app.UseHttpsRedirection();
+        app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
         return app;

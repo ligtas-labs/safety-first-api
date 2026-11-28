@@ -1,0 +1,79 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+using SafetyFirst.Api.Data;
+using SafetyFirst.Api.Features.Organizations;
+using ScottBrady.IdentityModel.Tokens;
+using Xunit;
+
+namespace SafetyFirst.Api.Tests;
+
+public sealed class AccountEndpointTests
+{
+    [LocalPostgresFact]
+    public async Task Verified_student_provisions_once_and_can_update_only_their_display_name()
+    {
+        var port = ushort.Parse(Environment.GetEnvironmentVariable(LocalPostgresFactAttribute.PortVariable)!);
+        const string issuer = "https://auth.example.test";
+        var connection = $"Host=127.0.0.1;Port={port};Database=safetyfirst_test;Username=safetyfirst_test;Password=safetyfirst_test";
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            ApplicationName = typeof(Program).Assembly.GetName().Name, EnvironmentName = "Testing"
+        });
+        builder.Configuration.Sources.Clear();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = issuer + "/test/auth"
+        });
+        builder.WebHost.UseTestServer();
+        var signingKey = new EdDsaSecurityKey(EdDsa.Create("Ed25519")) { KeyId = "fixture" };
+        var metadata = new OpenIdConnectConfiguration { Issuer = issuer };
+        metadata.SigningKeys.Add(signingKey);
+        builder.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+            options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata));
+        await using var app = Program.BuildApplication(builder);
+        await app.StartAsync();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+        await db.Database.MigrateAsync();
+        var org = new Organization { Name = "Test school", Description = "Synthetic" };
+        db.Add(org);
+        await db.SaveChangesAsync();
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri("https://localhost");
+        var subject = Guid.NewGuid().ToString();
+        string Token(bool verified, string audience = issuer) => new JsonWebTokenHandler().CreateToken(
+            new SecurityTokenDescriptor { Issuer = issuer, Audience = audience, Expires = DateTime.UtcNow.AddMinutes(2),
+                Claims = new Dictionary<string, object> { ["sub"] = subject, ["emailVerified"] = verified,
+                    ["email"] = subject + "@example.test" }, SigningCredentials = new SigningCredentials(signingKey, "EdDSA") });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true, "wrong"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(false));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/account")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var body = new { organizationId = org.Id, displayName = "Learner" };
+        var attempts = await Task.WhenAll(client.PostAsJsonAsync("/api/account/student", body),
+            client.PostAsJsonAsync("/api/account/student", body));
+        Assert.All(attempts, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        var first = await attempts[0].Content.ReadFromJsonAsync<JsonElement>();
+        var second = await attempts[1].Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(first.GetProperty("id").GetGuid(), second.GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync("/api/account",
+            new { displayName = "Changed", role = "teacher" })).StatusCode);
+        var profile = await client.PatchAsJsonAsync("/api/account", new { displayName = "Changed" });
+        Assert.Equal("Changed", (await profile.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("displayName").GetString());
+    }
+}
