@@ -33,6 +33,12 @@ public partial class Program
         var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
         builder.Services.AddDbContext<SafetyFirstDbContext>(options => options.UseNpgsql(connectionString));
         builder.Services.AddSingleton<IPostgresReadinessProbe, PostgresReadinessProbe>();
+        var webOrigin = builder.Configuration["WebOrigin"];
+        if (!string.IsNullOrWhiteSpace(webOrigin))
+        {
+            builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+                policy.WithOrigins(webOrigin).AllowAnyHeader().WithMethods("GET", "POST", "PATCH")));
+        }
         builder.Services.AddNeonAuthentication(builder.Configuration);
         builder.Services.AddControllers();
         builder.Services.AddOpenApi();
@@ -45,6 +51,7 @@ public partial class Program
         }
 
         app.UseHttpsRedirection();
+        if (!string.IsNullOrWhiteSpace(webOrigin)) app.UseCors();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();

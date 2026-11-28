@@ -75,5 +75,36 @@ public sealed class AccountEndpointTests
             new { displayName = "Changed", role = "teacher" })).StatusCode);
         var profile = await client.PatchAsJsonAsync("/api/account", new { displayName = "Changed" });
         Assert.Equal("Changed", (await profile.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("displayName").GetString());
+        var learner = subject;
+        subject = Guid.NewGuid().ToString();
+        db.Add(new SafetyFirst.Api.Features.Identity.UserAccount { Email = subject + "@example.test",
+            DisplayName = "Teacher", Role = "teacher", NeonAuthSubject = subject });
+        await db.SaveChangesAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var created = await client.PostAsJsonAsync("/api/organization", new { name = "Campus", description = "Lab" });
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var classResponse = await client.PostAsJsonAsync("/api/classes", new { name = "Class A", term = "1" });
+        Assert.Equal(HttpStatusCode.OK, classResponse.StatusCode);
+        var classroom = await classResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var code = classroom.GetProperty("joinCode").GetString();
+        var teacher = subject;
+        subject = learner;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes/join", new { code })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/organization/directory")).StatusCode);
+        subject = Guid.NewGuid().ToString();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var campus = await created.Content.ReadFromJsonAsync<JsonElement>();
+        await client.PostAsJsonAsync("/api/account/student", new { organizationId = campus.GetProperty("id").GetGuid(), displayName = "Sam" });
+        var join = await client.PostAsJsonAsync("/api/classes/join", new { code });
+        Assert.Equal("pending", (await join.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        subject = teacher;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var ownClasses = await client.GetFromJsonAsync<JsonElement>("/api/classes");
+        var request = ownClasses[0].GetProperty("requests")[0].GetProperty("id").GetGuid();
+        var classId = classroom.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/classes/{classId}/enrollments/{request}/approve", null)).StatusCode);
+        var directory = await client.GetFromJsonAsync<JsonElement>("/api/organization/directory");
+        Assert.Equal("Sam", directory.GetProperty("classes")[0].GetProperty("roster")[0].GetProperty("displayName").GetString());
     }
 }

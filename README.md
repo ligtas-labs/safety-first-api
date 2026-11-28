@@ -174,3 +174,17 @@ Verify HTTP 200 from both endpoints after deployment.
 
 To disable the endpoints, set `API_DOCS_ENABLED=false` and recreate the API
 container.
+
+## Accounts and organizations
+
+Configure the API with the public Neon Auth base URL for its own database branch and the exact web origin (see .env.example). The web build accepts VITE_NEON_AUTH_URL and VITE_API_BASE_URL. The API accepts a short-lived Ed25519 bearer token obtained from the Neon session. It checks the signature against branch JWKS and requires the auth origin as issuer and audience. Email verification is required for account access.
+
+GET /api/account returns needsOnboarding for a verified, unknown subject. GET /api/account/organizations lists selectable organizations. POST /api/account/student takes organizationId and displayName. Retries with the same subject and organization return the same active account. PATCH /api/account accepts only displayName.
+
+Provision teachers operationally. Create and verify the person in the intended Neon Auth environment. With an authorized database operator, insert a users row with a new application UUID, their confirmed email and display name, role teacher, and the exact verified Neon subject. Verify the subject directly against that environment. Resolve existing email or subject collisions explicitly. An invitation grants organization membership to an existing teacher. It never changes an account role.
+
+POST /api/organization creates an organization and its manager membership atomically. Use PATCH /api/organization and GET /api/organization/directory as that manager. POST /api/organization/invitations takes an email and uses configured SMTP. The web invitation link carries the token in the fragment. POST /api/organization/invitations/accept takes that token. Invitations expire after three days. Configure and test email delivery separately in each environment.
+
+Create a class with POST /api/classes (name, term). Share the returned 30-day code with students in that organization. POST /api/classes/join accepts code. GET /api/classes shows a student's enrollment status or a teacher's classes with pending requests. Only the owning teacher can approve a request via POST /api/classes/{classId}/enrollments/{enrollmentId}/approve.
+
+The additive AddOrganizations migration leaves existing classes unmapped. Before exposing legacy classes, an operator must confirm their organization, the teacher's membership, and student enrollment mappings. Set the class organization only after that review. Migration execution on shared databases is a separate rollout step.
