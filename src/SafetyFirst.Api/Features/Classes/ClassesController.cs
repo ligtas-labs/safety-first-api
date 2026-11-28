@@ -42,6 +42,22 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         return Ok(new { classroom.Id, joinCode = code, classroom.CodeExpiresAt });
     }
 
+    [HttpPost("{classId:guid}/join-code")]
+    public async Task<IActionResult> ReplaceCode(Guid classId, CancellationToken ct)
+    {
+        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        if (teacher is null) return Forbid();
+
+        var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
+        var hash = Digest(code);
+        var expires = DateTimeOffset.UtcNow.AddDays(30);
+        var changed = await db.Set<Classroom>().Where(c => c.Id == classId && c.TeacherId == teacher.UserId
+            && c.OrganizationId == teacher.OrganizationId && c.ArchivedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.JoinCodeHash, hash)
+                .SetProperty(c => c.CodeExpiresAt, expires), ct);
+        return changed == 1 ? Ok(new { id = classId, joinCode = code, codeExpiresAt = expires }) : NotFound();
+    }
+
     [HttpPost("join")]
     public async Task<IActionResult> Join(ClassCode input, CancellationToken ct)
     {
