@@ -20,7 +20,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         if (member is null) return Forbid();
         var classes = db.Set<Classroom>().Where(c => c.OrganizationId == member.OrganizationId && c.ArchivedAt == null);
         if (member.User.Role == "teacher")
-            return Ok(await classes.Where(c => c.TeacherId == member.UserId).Select(c => new { c.Id, c.Name, c.Term,
+            return Ok(await classes.Where(c => c.TeacherId == member.UserId).Select(c => new { c.Id, c.Name, c.Term, c.JoinCode,
                 requests = (from e in db.Set<Enrollment>() join m in db.Memberships on e.StudentId equals m.UserId
                     where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && e.Status == "pending"
                     select new { e.Id, m.User.DisplayName }).ToList() }).ToListAsync(ct));
@@ -35,27 +35,27 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         if (teacher is null) return Forbid();
         var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
         var classroom = new Classroom { TeacherId = teacher.UserId, OrganizationId = teacher.OrganizationId,
-            Name = input.Name.Trim(), Term = input.Term.Trim(), JoinCodeHash = Digest(code),
-            CodeExpiresAt = DateTimeOffset.UtcNow.AddDays(30) };
+            Name = input.Name.Trim(), Term = input.Term.Trim(), JoinCodeHash = Digest(code), JoinCode = code };
         db.Add(classroom);
         await db.SaveChangesAsync(ct);
         return Ok(new { classroom.Id, joinCode = code, classroom.CodeExpiresAt });
     }
 
     [HttpPost("{classId:guid}/join-code")]
-    public async Task<IActionResult> ReplaceCode(Guid classId, CancellationToken ct)
+    public async Task<IActionResult> InitializeCode(Guid classId, CancellationToken ct)
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
         if (teacher is null) return Forbid();
 
+        var ownClass = db.Set<Classroom>().Where(c => c.Id == classId && c.TeacherId == teacher.UserId
+            && c.OrganizationId == teacher.OrganizationId && c.ArchivedAt == null);
         var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
         var hash = Digest(code);
-        var expires = DateTimeOffset.UtcNow.AddDays(30);
-        var changed = await db.Set<Classroom>().Where(c => c.Id == classId && c.TeacherId == teacher.UserId
-            && c.OrganizationId == teacher.OrganizationId && c.ArchivedAt == null)
+        await ownClass.Where(c => c.JoinCode == null)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.JoinCodeHash, hash)
-                .SetProperty(c => c.CodeExpiresAt, expires), ct);
-        return changed == 1 ? Ok(new { id = classId, joinCode = code, codeExpiresAt = expires }) : NotFound();
+                .SetProperty(c => c.JoinCode, code).SetProperty(c => c.CodeExpiresAt, (DateTimeOffset?)null), ct);
+        var result = await ownClass.Select(c => new { c.Id, c.JoinCode, c.CodeExpiresAt }).SingleOrDefaultAsync(ct);
+        return result is null ? NotFound() : Ok(result);
     }
 
     [HttpPost("join")]
@@ -65,7 +65,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         if (student is null) return Forbid();
         var digest = Digest(input.Code.Trim().ToUpperInvariant());
         var classId = await db.Set<Classroom>().Where(c => c.OrganizationId == student.OrganizationId
-            && c.ArchivedAt == null && c.CodeExpiresAt > DateTimeOffset.UtcNow && c.JoinCodeHash == digest)
+            && c.ArchivedAt == null && (c.CodeExpiresAt == null || c.CodeExpiresAt > DateTimeOffset.UtcNow) && c.JoinCodeHash == digest)
             .Select(c => (Guid?)c.Id).SingleOrDefaultAsync(ct);
         if (classId is null) return BadRequest();
         var records = db.Set<Enrollment>().Where(e => e.StudentId == student.UserId && e.ClassId == classId);

@@ -34,9 +34,24 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         request.Headers.Add("Idempotency-Key", invitation.Id.ToString());
-        request.Content = JsonContent.Create(new { from, to = new[] { invitation.Email },
+        var school = System.Net.WebUtility.HtmlEncode(manager.Name);
+        var inviteUrl = System.Net.WebUtility.HtmlEncode(link.AbsoluteUri);
+        request.Content = JsonContent.Create(new
+        {
+            from, to = new[] { invitation.Email },
             subject = "Safety First teacher invitation",
-            text = $"You have been invited to join {manager.Name} as a teacher. Sign in with this email address and accept within three days: {link}" });
+            text = $"You have been invited to join {manager.Name} as a teacher. Sign in with this email address and accept within three days: {link}",
+            html = $"""
+                <div style="max-width:560px;margin:auto;font-family:Arial,sans-serif;color:#171d27">
+                  <div style="background:#171d27;color:#ffcf38;padding:20px;font-size:18px;font-weight:bold">Safety First</div>
+                  <div style="padding:20px;border:1px solid #e4e7eb">
+                    <h1 style="font-size:24px">Join {school} as a teacher</h1>
+                    <p>Sign in with the email address that received this invitation. The link expires in three days.</p>
+                    <a href="{inviteUrl}" style="display:inline-block;background:#1745ce;color:white;padding:12px 18px;text-decoration:none">Accept teacher invitation</a>
+                  </div>
+                </div>
+                """
+        });
         try
         {
             using var client = http.CreateClient();

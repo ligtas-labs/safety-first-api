@@ -317,6 +317,10 @@ namespace SafetyFirst.Api.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("code_expires_at");
 
+                    b.Property<string>("JoinCode")
+                        .HasColumnType("text")
+                        .HasColumnName("join_code");
+
                     b.Property<string>("JoinCodeHash")
                         .HasColumnType("text")
                         .HasColumnName("join_code_hash");

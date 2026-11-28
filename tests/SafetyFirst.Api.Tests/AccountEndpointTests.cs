@@ -117,6 +117,7 @@ public sealed class AccountEndpointTests
         subject = teacher;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
         var ownClasses = await client.GetFromJsonAsync<JsonElement>("/api/classes");
+        Assert.Equal(code, ownClasses[0].GetProperty("joinCode").GetString());
         var request = ownClasses[0].GetProperty("requests")[0].GetProperty("id").GetGuid();
         var classId = classroom.GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/classes/{classId}/enrollments/{request}/approve", null)).StatusCode);
@@ -124,15 +125,18 @@ public sealed class AccountEndpointTests
         Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
         var replacement = await replaced.Content.ReadFromJsonAsync<JsonElement>();
         var newCode = replacement.GetProperty("joinCode").GetString();
-        Assert.NotEqual(code, newCode);
+        var refreshedClasses = await client.GetFromJsonAsync<JsonElement>("/api/classes");
+        Assert.Equal(newCode, refreshedClasses[0].GetProperty("joinCode").GetString());
+        Assert.Equal(code, newCode);
         var learnerInCampus = Guid.NewGuid().ToString();
         subject = learnerInCampus;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/account/student",
             new { organizationId = campus.GetProperty("id").GetGuid(), displayName = "New learner" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"/api/classes/{classId}/join-code", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes/join", new { code })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/classes/join", new { code = newCode })).StatusCode);
+        var studentClasses = await client.GetFromJsonAsync<JsonElement>("/api/classes");
+        Assert.False(studentClasses[0].TryGetProperty("joinCode", out _));
         subject = teacher;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
         var directory = await client.GetFromJsonAsync<JsonElement>("/api/organization/directory");
