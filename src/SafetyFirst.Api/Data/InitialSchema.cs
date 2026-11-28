@@ -52,6 +52,9 @@ internal static class InitialSchema
         entity.HasKey(row => row.Id);
 
         entity.Property(row => row.Id).HasColumnName("id");
+        entity.Property(row => row.OrganizationId).HasColumnName("organization_id");
+        entity.HasOne<Features.Organizations.Organization>().WithMany()
+            .HasForeignKey(row => row.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         entity.Property(row => row.TeacherId).HasColumnName("teacher_id");
         entity.Property(row => row.Name).HasColumnName("name");
         entity.Property(row => row.Term).HasColumnName("term");

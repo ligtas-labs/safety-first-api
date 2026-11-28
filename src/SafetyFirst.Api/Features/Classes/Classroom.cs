@@ -3,6 +3,7 @@ namespace SafetyFirst.Api.Features.Classes;
 public sealed class Classroom
 {
     public Guid Id { get; set; }
+    public Guid? OrganizationId { get; set; }
     public Guid TeacherId { get; set; }
     public required string Name { get; set; }
     public required string Term { get; set; }
