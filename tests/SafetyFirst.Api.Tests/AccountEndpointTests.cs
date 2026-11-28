@@ -33,10 +33,14 @@ public sealed class AccountEndpointTests
             ApplicationName = typeof(Program).Assembly.GetName().Name, EnvironmentName = "Testing"
         });
         builder.Configuration.Sources.Clear();
+        var subject = Guid.NewGuid().ToString();
         var delivery = new TestMailHandler();
+        builder.Services.AddHttpClient("neon-userinfo")
+            .ConfigurePrimaryHttpMessageHandler(() => new TestUserInfoHandler(subject));
         builder.Services.AddHttpClient("").ConfigurePrimaryHttpMessageHandler(() => delivery);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
+            ["AndroidOAuth:Resource"] = "https://api.example.test", ["AndroidOAuth:ClientId"] = "mobile-fixture",
             ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = "school@example.test", ["WebOrigin"] = "https://web.example.test",
             ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = issuer + "/test/auth"
         });
@@ -56,7 +60,6 @@ public sealed class AccountEndpointTests
         await db.SaveChangesAsync();
         using var client = app.GetTestClient();
         client.BaseAddress = new Uri("https://localhost");
-        var subject = Guid.NewGuid().ToString();
         string Token(bool verified, string audience = issuer) => new JsonWebTokenHandler().CreateToken(
             new SecurityTokenDescriptor { Issuer = issuer, Audience = audience, Expires = DateTime.UtcNow.AddMinutes(2),
                 Claims = new Dictionary<string, object> { ["sub"] = subject, ["emailVerified"] = verified,
@@ -71,7 +74,17 @@ public sealed class AccountEndpointTests
         var attempts = await Task.WhenAll(client.PostAsJsonAsync("/api/account/student", body),
             client.PostAsJsonAsync("/api/account/student", body));
         Assert.All(attempts, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        string MobileToken(string clientId) => new JsonWebTokenHandler().CreateToken(
+            new SecurityTokenDescriptor { Issuer = issuer + "/test/auth", Audience = "https://api.example.test",
+                Expires = DateTime.UtcNow.AddMinutes(2), Claims = new Dictionary<string, object>
+                { ["sub"] = subject, ["client_id"] = clientId }, SigningCredentials = new SigningCredentials(signingKey, "EdDSA") });
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MobileToken("wrong-client"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MobileToken("mobile-fixture"));
+        var mobileProfile = await client.GetFromJsonAsync<JsonElement>("/api/account");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
         var first = await attempts[0].Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(first.GetProperty("id").GetGuid(), mobileProfile.GetProperty("id").GetGuid());
         var second = await attempts[1].Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(first.GetProperty("id").GetGuid(), second.GetProperty("id").GetGuid());
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync("/api/account",
@@ -126,6 +139,16 @@ public sealed class AccountEndpointTests
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/organization/directory")).StatusCode);
     }
 
+    private sealed class TestUserInfoHandler(string subject) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("https://auth.example.test/test/auth/oauth2/userinfo", request.RequestUri!.ToString());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+                Content = JsonContent.Create(new { sub = subject, email = subject + "@example.test", email_verified = true })
+            });
+        }
+    }
     private sealed class TestMailHandler : HttpMessageHandler
     {
         public string? Code { get; private set; }

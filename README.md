@@ -188,3 +188,5 @@ POST /api/organization creates an organization and its manager membership atomic
 Create a class with POST /api/classes (name, term). Share the returned 30-day code with students in that organization. POST /api/classes/join accepts code. GET /api/classes shows a student's enrollment status or a teacher's classes with pending requests. Only the owning teacher can approve a request via POST /api/classes/{classId}/enrollments/{enrollmentId}/approve.
 
 The additive AddOrganizations migration leaves existing classes unmapped. Before exposing legacy classes, an operator must confirm their organization, the teacher's membership, and student enrollment mappings. Set the class organization only after that review. Migration execution on shared databases is a separate rollout step.
+
+For Android, configure AndroidOAuth__Resource and AndroidOAuth__ClientId for the branch's public PKCE client. A native access token uses the full OAuth issuer, the API resource audience and the registered client ID. The API obtains verified email from that issuer's userinfo endpoint and matches its subject before resolving the Safety First account.
