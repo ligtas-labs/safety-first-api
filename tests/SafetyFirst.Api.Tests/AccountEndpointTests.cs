@@ -105,6 +105,11 @@ public sealed class AccountEndpointTests
         Assert.Equal(first.GetProperty("id").GetGuid(), mobileProfile.GetProperty("id").GetGuid());
         var second = await attempts[1].Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(first.GetProperty("id").GetGuid(), second.GetProperty("id").GetGuid());
+        var issuedWebCredential = client.DefaultRequestHeaders.Authorization;
+        client.DefaultRequestHeaders.Authorization = null;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = issuedWebCredential;
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/account")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync("/api/account",
             new { displayName = "Changed", role = "teacher" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync("/api/account",
