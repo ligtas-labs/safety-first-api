@@ -190,3 +190,9 @@ Create a class with POST /api/classes (name, term). Share the stable join code w
 The additive AddOrganizations migration leaves existing classes unmapped. Before exposing legacy classes, an operator must confirm their organization, the teacher's membership, and student enrollment mappings. Set the class organization only after that review. Migration execution on shared databases is a separate rollout step.
 
 For Android, configure AndroidOAuth__Resource and AndroidOAuth__ClientId for the branch's public PKCE client. A native access token uses the full OAuth issuer, the API resource audience and the registered client ID. The API obtains verified email from that issuer's userinfo endpoint and matches its subject before resolving the Safety First account.
+
+Sign-out is local to the client. Web clears the Neon session and account query cache. Android clears the encrypted session before attempting to revoke the refresh token. A signed-out client gets HTTP 401 from protected routes. A previously issued web bearer can remain valid until it expires. Native requests also require the provider to accept that bearer at its userinfo endpoint. An expired or otherwise rejected credential requires a fresh sign-in.
+
+Run recovery on the same Neon Auth branch as the original sign-in. After using a reset link, sign in again and compare the `GET /api/account` ID with the previous profile. The API resolves the same verified Neon subject to the same Safety First UUID. Keep test emails and reset links in the authorized test mailbox.
+
+For a coordinated release, verify the API and the matching Neon Auth configuration first. Then activate the web build with the same branch and API values, confirm the Android App Links association, and test the exported Android build against those endpoints. Use synthetic student and teacher accounts for the live smoke check.
