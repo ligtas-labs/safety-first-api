@@ -18,6 +18,9 @@ public sealed class AccountController(SafetyFirstDbContext db) : ControllerBase
     private IQueryable<UserAccount> Caller => db.Set<UserAccount>().Where(x => x.NeonAuthSubject == Subject);
 
     [HttpGet]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
     public async Task<IActionResult> Current(CancellationToken ct)
     {
         if (!Verified) return Forbid();
@@ -31,6 +34,9 @@ public sealed class AccountController(SafetyFirstDbContext db) : ControllerBase
     }
 
     [HttpGet("organizations")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
     public async Task<IActionResult> Organizations(CancellationToken ct)
     {
         if (!Verified || await Caller.AnyAsync(u => u.DisabledAt != null, ct)) return Forbid();
@@ -39,6 +45,12 @@ public sealed class AccountController(SafetyFirstDbContext db) : ControllerBase
     }
 
     [HttpPost("student")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(409)]
+    [ProducesResponseType(415)]
     public async Task<IActionResult> Register(StudentRegistration input, CancellationToken ct)
     {
         var email = User.FindFirst("email")?.Value;
@@ -77,6 +89,11 @@ public sealed class AccountController(SafetyFirstDbContext db) : ControllerBase
     }
 
     [HttpPatch]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(415)]
     public async Task<IActionResult> Update(ProfileUpdate input, CancellationToken ct)
     {
         if (!Verified) return Forbid();

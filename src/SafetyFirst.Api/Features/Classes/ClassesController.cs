@@ -14,6 +14,9 @@ namespace SafetyFirst.Api.Features.Classes;
 public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
 {
     [HttpGet]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
     public async Task<IActionResult> Mine(CancellationToken ct)
     {
         var member = await db.CallerMembership(User).Include(m => m.User).SingleOrDefaultAsync(ct);
@@ -29,6 +32,11 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     }
 
     [HttpPost]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(415)]
     public async Task<IActionResult> Create(ClassDetails input, CancellationToken ct)
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
@@ -42,6 +50,10 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     }
 
     [HttpPost("{classId:guid}/join-code")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
     public async Task<IActionResult> InitializeCode(Guid classId, CancellationToken ct)
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
@@ -59,6 +71,11 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     }
 
     [HttpPost("join")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(415)]
     public async Task<IActionResult> Join(ClassCode input, CancellationToken ct)
     {
         var student = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "student", ct);
@@ -82,6 +99,10 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     }
 
     [HttpPost("{classId:guid}/enrollments/{enrollmentId:guid}/approve")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(409)]
     public async Task<IActionResult> Approve(Guid classId, Guid enrollmentId, CancellationToken ct)
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);

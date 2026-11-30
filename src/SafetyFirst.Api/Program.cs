@@ -42,7 +42,12 @@ public partial class Program
         builder.Services.AddNeonAuthentication(builder.Configuration);
         builder.Services.AddHttpClient();
         builder.Services.AddControllers();
-        builder.Services.AddOpenApi();
+        builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
+        {
+            // Resolve operations against the document's origin, including behind TLS termination.
+            document.Servers = [new() { Url = "/" }];
+            return Task.CompletedTask;
+        }));
 
         var app = builder.Build();
         if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("ApiDocs:Enabled"))

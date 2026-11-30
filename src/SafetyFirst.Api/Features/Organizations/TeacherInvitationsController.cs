@@ -15,6 +15,12 @@ namespace SafetyFirst.Api.Features.Organizations;
 public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfiguration config, IHttpClientFactory http) : ControllerBase
 {
     [HttpPost]
+    [ProducesResponseType(202)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(415)]
+    [ProducesResponseType(503)]
     public async Task<IActionResult> Invite(InvitationAddress input, CancellationToken ct)
     {
         var manager = await db.CallerMembership(User).Where(m => m.IsManager && m.User.Role == "teacher")
@@ -64,6 +70,12 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
     }
 
     [HttpPost("accept")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(409)]
+    [ProducesResponseType(415)]
     public async Task<IActionResult> Accept(InvitationCode input, CancellationToken ct)
     {
         var teacher = await db.ActiveCaller(User).SingleOrDefaultAsync(u => u.Role == "teacher", ct);

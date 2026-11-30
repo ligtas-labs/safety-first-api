@@ -16,6 +16,12 @@ public sealed class OrganizationController(SafetyFirstDbContext db) : Controller
         .Where(m => m.IsManager && m.User.Role == "teacher");
 
     [HttpPost]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(409)]
+    [ProducesResponseType(415)]
     public async Task<IActionResult> Create(OrganizationDetails input, CancellationToken ct)
     {
         var teacher = await db.ActiveCaller(User).SingleOrDefaultAsync(u => u.Role == "teacher", ct);
@@ -30,6 +36,11 @@ public sealed class OrganizationController(SafetyFirstDbContext db) : Controller
     }
 
     [HttpPatch]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(415)]
     public async Task<IActionResult> Edit(OrganizationDetails input, CancellationToken ct)
     {
         var ids = Managers.Select(m => m.OrganizationId);
@@ -39,6 +50,9 @@ public sealed class OrganizationController(SafetyFirstDbContext db) : Controller
     }
 
     [HttpGet("directory")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
     public async Task<IActionResult> Directory(CancellationToken ct)
     {
         var manager = await Managers.Select(m => new { m.OrganizationId, m.Organization.Name,
