@@ -5,6 +5,7 @@ using SafetyFirst.Api.Features.Identity;
 using Scalar.AspNetCore;
 
 var printPostgresVersion = args is ["--postgres-version"];
+NeonConnection.LoadLocalEnvironment();
 var builder = WebApplication.CreateBuilder(printPostgresVersion ? [] : args);
 
 if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("DefaultConnection")))

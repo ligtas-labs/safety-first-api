@@ -6,7 +6,8 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "prepare": "husky",
-    "lint:commit": "commitlint"
+    "lint:commit": "commitlint",
+    "dev": "dotnet run --project src/SafetyFirst.Api --launch-profile http"
   },
   "keywords": [],
   "author": "",
