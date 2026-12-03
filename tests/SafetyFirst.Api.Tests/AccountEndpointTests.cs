@@ -201,6 +201,24 @@ public sealed class AccountEndpointTests
         for (var i = 0; i < 2; i++)
             Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/organization/invitations/accept", accept)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/organization/directory")).StatusCode);
+        var classPath = $"/api/classes/{classId}";
+        var changes = new { name = "Revised class", term = "2" };
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync(classPath, changes)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(classPath + "/archive", null)).StatusCode);
+
+        subject = teacher;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync(classPath, new { name = " ", term = "2" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(classPath, changes)).StatusCode);
+        Assert.Equal("Revised class", (await client.GetFromJsonAsync<JsonElement>("/api/classes"))[0].GetProperty("name").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(classPath + "/archive", null)).StatusCode);
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/classes")).GetArrayLength());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync(classPath, changes)).StatusCode);
+        Assert.True(await db.Set<SafetyFirst.Api.Features.Classes.Enrollment>().AnyAsync(e => e.Id == request && e.Status == "approved"));
+        subject = learnerInCampus;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes/join", new { code })).StatusCode);
+
         client.DefaultRequestHeaders.Authorization = null;
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
         subject = learner;

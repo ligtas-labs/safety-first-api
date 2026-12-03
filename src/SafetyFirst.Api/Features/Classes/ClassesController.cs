@@ -49,6 +49,48 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         return Ok(new { classroom.Id, joinCode = code, classroom.CodeExpiresAt });
     }
 
+    [HttpPatch("{classId:guid}")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<IActionResult> Update(Guid classId, ClassDetails input, CancellationToken ct)
+    {
+        var classes = await OwnedActiveClass(classId, ct);
+        if (classes is null) return Forbid();
+
+        var changed = await classes.ExecuteUpdateAsync(set => set
+            .SetProperty(c => c.Name, input.Name.Trim())
+            .SetProperty(c => c.Term, input.Term.Trim()), ct);
+        return changed == 1 ? NoContent() : NotFound();
+    }
+
+    [HttpPost("{classId:guid}/archive")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<IActionResult> Archive(Guid classId, CancellationToken ct)
+    {
+        var classes = await OwnedActiveClass(classId, ct);
+        if (classes is null) return Forbid();
+
+        var archivedAt = DateTimeOffset.UtcNow;
+        var changed = await classes.ExecuteUpdateAsync(set => set
+            .SetProperty(c => c.ArchivedAt, archivedAt), ct);
+        return changed == 1 ? NoContent() : NotFound();
+    }
+
+    private async Task<IQueryable<Classroom>?> OwnedActiveClass(Guid classId, CancellationToken ct)
+    {
+        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        if (teacher is null) return null;
+
+        return db.Set<Classroom>().Where(c => c.Id == classId && c.TeacherId == teacher.UserId
+            && c.OrganizationId == teacher.OrganizationId && c.ArchivedAt == null);
+    }
+
     [HttpPost("{classId:guid}/join-code")]
     [ProducesResponseType(200)]
     [ProducesResponseType(401)]
