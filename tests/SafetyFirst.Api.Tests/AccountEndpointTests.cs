@@ -201,6 +201,25 @@ public sealed class AccountEndpointTests
         for (var i = 0; i < 2; i++)
             Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/organization/invitations/accept", accept)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/organization/directory")).StatusCode);
+        subject = teacher;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
+        var expired = new { name = "Completed class", startsOn = today.AddDays(-7), endsOn = today.AddDays(-1) };
+        var expiredResponse = await client.PostAsJsonAsync("/api/classes", expired);
+        Assert.Equal(HttpStatusCode.OK, expiredResponse.StatusCode);
+        var expiredClass = await expiredResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var expiredId = expiredClass.GetProperty("id").GetGuid();
+        var expiredCode = expiredClass.GetProperty("joinCode").GetString();
+        var active = await client.GetFromJsonAsync<JsonElement>("/api/classes");
+        Assert.DoesNotContain(active.EnumerateArray(), c => c.GetProperty("id").GetGuid() == expiredId);
+        Assert.True(await db.Set<SafetyFirst.Api.Features.Classes.Classroom>().AnyAsync(c => c.Id == expiredId));
+        subject = learnerInCampus;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes/join", new { code = expiredCode })).StatusCode);
+        Assert.Equal("Teacher", studentClasses[0].GetProperty("teacherName").GetString());
+        subject = invitedSubject;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+
         var classPath = $"/api/classes/{classId}";
         var changes = new { name = "Revised class", term = "2" };
         Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync(classPath, changes)).StatusCode);

@@ -317,6 +317,10 @@ namespace SafetyFirst.Api.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("code_expires_at");
 
+                    b.Property<DateOnly?>("EndsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("ends_on");
+
                     b.Property<string>("JoinCode")
                         .HasColumnType("text")
                         .HasColumnName("join_code");
@@ -333,6 +337,10 @@ namespace SafetyFirst.Api.Migrations
                     b.Property<Guid?>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
+
+                    b.Property<DateOnly?>("StartsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("starts_on");
 
                     b.Property<Guid>("TeacherId")
                         .HasColumnType("uuid")

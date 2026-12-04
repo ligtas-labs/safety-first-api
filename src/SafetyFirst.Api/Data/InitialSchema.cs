@@ -58,6 +58,8 @@ internal static class InitialSchema
         entity.Property(row => row.TeacherId).HasColumnName("teacher_id");
         entity.Property(row => row.Name).HasColumnName("name");
         entity.Property(row => row.Term).HasColumnName("term");
+        entity.Property(row => row.StartsOn).HasColumnName("starts_on");
+        entity.Property(row => row.EndsOn).HasColumnName("ends_on");
         entity.Property(row => row.ArchivedAt).HasColumnName("archived_at");
         entity.Property(row => row.JoinCode).HasColumnName("join_code");
         entity.Property(row => row.JoinCodeHash).HasColumnName("join_code_hash");

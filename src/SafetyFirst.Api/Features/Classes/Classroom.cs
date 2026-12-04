@@ -7,6 +7,8 @@ public sealed class Classroom
     public Guid TeacherId { get; set; }
     public required string Name { get; set; }
     public required string Term { get; set; }
+    public DateOnly? StartsOn { get; set; }
+    public DateOnly? EndsOn { get; set; }
     public DateTimeOffset? ArchivedAt { get; set; }
     public string? JoinCode { get; set; }
     public string? JoinCodeHash { get; set; }
