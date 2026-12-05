@@ -317,6 +317,10 @@ namespace SafetyFirst.Api.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("code_expires_at");
 
+                    b.Property<Guid?>("CourseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("course_id");
+
                     b.Property<DateOnly?>("EndsOn")
                         .HasColumnType("date")
                         .HasColumnName("ends_on");
@@ -342,6 +346,11 @@ namespace SafetyFirst.Api.Migrations
                         .HasColumnType("date")
                         .HasColumnName("starts_on");
 
+                    b.Property<string>("StubCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("stub_code");
+
                     b.Property<Guid>("TeacherId")
                         .HasColumnType("uuid")
                         .HasColumnName("teacher_id");
@@ -357,7 +366,39 @@ namespace SafetyFirst.Api.Migrations
 
                     b.HasIndex("TeacherId");
 
+                    b.HasIndex("CourseId", "OrganizationId");
+
                     b.ToTable("classes", (string)null);
+                });
+
+            modelBuilder.Entity("SafetyFirst.Api.Features.Classes.Course", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("code");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("courses");
                 });
 
             modelBuilder.Entity("SafetyFirst.Api.Features.Classes.Enrollment", b =>
@@ -683,6 +724,11 @@ namespace SafetyFirst.Api.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("description");
 
+                    b.Property<string>("JoinCodePrefix")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("join_code_prefix");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -872,6 +918,25 @@ namespace SafetyFirst.Api.Migrations
                         .HasForeignKey("TeacherId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("SafetyFirst.Api.Features.Classes.Course", "Course")
+                        .WithMany()
+                        .HasForeignKey("CourseId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Course");
+                });
+
+            modelBuilder.Entity("SafetyFirst.Api.Features.Classes.Course", b =>
+                {
+                    b.HasOne("SafetyFirst.Api.Features.Organizations.Organization", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Organization");
                 });
 
             modelBuilder.Entity("SafetyFirst.Api.Features.Classes.Enrollment", b =>

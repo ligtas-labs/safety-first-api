@@ -58,6 +58,12 @@ internal static class InitialSchema
         entity.Property(row => row.TeacherId).HasColumnName("teacher_id");
         entity.Property(row => row.Name).HasColumnName("name");
         entity.Property(row => row.Term).HasColumnName("term");
+        entity.Property(row => row.CourseId).HasColumnName("course_id");
+        entity.Property(row => row.StubCode).HasColumnName("stub_code").HasMaxLength(40);
+        entity.HasOne(row => row.Course).WithMany()
+            .HasForeignKey(row => new { row.CourseId, row.OrganizationId })
+            .HasPrincipalKey(course => new { course.Id, course.OrganizationId })
+            .OnDelete(DeleteBehavior.Restrict);
         entity.Property(row => row.StartsOn).HasColumnName("starts_on");
         entity.Property(row => row.EndsOn).HasColumnName("ends_on");
         entity.Property(row => row.ArchivedAt).HasColumnName("archived_at");

@@ -27,7 +27,7 @@ public sealed class OrganizationController(SafetyFirstDbContext db) : Controller
         var teacher = await db.ActiveCaller(User).SingleOrDefaultAsync(u => u.Role == "teacher", ct);
         if (teacher is null) return Forbid();
         if (await db.Memberships.AnyAsync(m => m.UserId == teacher.Id, ct)) return Conflict();
-        var org = new Organization { Name = input.Name.Trim(), Description = input.Description.Trim() };
+        var org = new Organization { Name = input.Name.Trim(), Description = input.Description.Trim(), JoinCodePrefix = string.IsNullOrWhiteSpace(input.JoinCodePrefix) ? null : input.JoinCodePrefix.ToUpperInvariant() };
         db.Memberships.Add(new OrganizationMembership { UserId = teacher.Id, Organization = org, IsManager = true });
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
@@ -74,4 +74,5 @@ public sealed class OrganizationController(SafetyFirstDbContext db) : Controller
     }
 }
 
-public sealed record OrganizationDetails([Required, StringLength(160)] string Name, [StringLength(2000)] string Description);
+public sealed record OrganizationDetails([Required, StringLength(160)] string Name, [StringLength(2000)] string Description,
+    [RegularExpression("^[A-Za-z]{2,3}$")] string? JoinCodePrefix = null);

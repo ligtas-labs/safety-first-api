@@ -18,20 +18,20 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
-    public async Task<IActionResult> Mine(CancellationToken ct)
+    public async Task<IActionResult> Mine([FromQuery] bool archived, CancellationToken ct)
     {
         var member = await db.CallerMembership(User).Include(m => m.User).SingleOrDefaultAsync(ct);
         if (member is null) return Forbid();
-        var classes = ActiveClasses().Where(c => c.OrganizationId == member.OrganizationId);
+        var classes = (archived ? ArchivedClasses() : ActiveClasses()).Where(c => c.OrganizationId == member.OrganizationId);
         if (member.User.Role == "teacher")
-            return Ok(await classes.Where(c => c.TeacherId == member.UserId).Select(c => new { c.Id, c.Name, c.Term, c.StartsOn, c.EndsOn, c.JoinCode, teacherName = member.User.DisplayName,
+            return Ok(await classes.Where(c => c.TeacherId == member.UserId).Select(c => new { c.Id, Name = c.Course == null ? c.Name : c.Course.Title, c.CourseId, courseCode = c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, joinCode = archived ? null : c.JoinCode, teacherName = member.User.DisplayName,
                 requests = (from e in db.Set<Enrollment>() join m in db.Memberships on e.StudentId equals m.UserId
-                    where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && e.Status == "pending"
+                    where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && !archived && e.Status == "pending"
                     select new { e.Id, m.User.DisplayName }).ToList() }).ToListAsync(ct));
         return Ok(await (from c in classes join e in db.Set<Enrollment>() on c.Id equals e.ClassId
             join teacher in db.Set<UserAccount>() on c.TeacherId equals teacher.Id
-            where e.StudentId == member.UserId
-            select new { c.Id, c.Name, c.Term, c.StartsOn, c.EndsOn, teacherName = teacher.DisplayName, e.Status }).ToListAsync(ct));
+            where e.StudentId == member.UserId && (!archived || e.Status == "approved")
+            select new { c.Id, Name = c.Course == null ? c.Name : c.Course.Title, c.CourseId, courseCode = c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, teacherName = teacher.DisplayName, e.Status }).ToListAsync(ct));
     }
 
     [HttpPost]
@@ -44,9 +44,13 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
         if (teacher is null) return Forbid();
-        var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
+        if (input.CourseId is not { } courseId) return BadRequest("Select a course before creating a class.");
+        var course = await db.Set<Course>().SingleOrDefaultAsync(
+            c => c.Id == courseId && c.OrganizationId == teacher.OrganizationId, ct);
+        if (course is null) return BadRequest("Select a course from your organization.");
+        var code = await NewJoinCode(teacher.OrganizationId, input.StartsOn, ct);
         var classroom = new Classroom { TeacherId = teacher.UserId, OrganizationId = teacher.OrganizationId,
-            Name = input.Name.Trim(), Term = input.TermLabel, StartsOn = input.StartsOn, EndsOn = input.EndsOn, JoinCodeHash = Digest(code), JoinCode = code };
+            Name = course.Title, CourseId = course.Id, StubCode = NormalizeStub(input.StubCode), Term = input.TermLabel, StartsOn = input.StartsOn, EndsOn = input.EndsOn, JoinCodeHash = Digest(code), JoinCode = code };
         db.Add(classroom);
         await db.SaveChangesAsync(ct);
         return Ok(new { classroom.Id, joinCode = code, classroom.CodeExpiresAt });
@@ -63,8 +67,11 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         var classes = await OwnedActiveClass(classId, ct);
         if (classes is null) return Forbid();
 
+        var stubCode = NormalizeStub(input.StubCode);
+        var name = input.Name?.Trim();
         var changed = await classes.ExecuteUpdateAsync(set => set
-            .SetProperty(c => c.Name, input.Name.Trim())
+            .SetProperty(c => c.Name, c => c.CourseId == null && name != null ? name : c.Name)
+            .SetProperty(c => c.StubCode, c => input.StubCode == null ? c.StubCode : stubCode)
             .SetProperty(c => c.Term, input.TermLabel)
             .SetProperty(c => c.StartsOn, c => input.StartsOn ?? c.StartsOn)
             .SetProperty(c => c.EndsOn, c => input.EndsOn ?? c.EndsOn), ct);
@@ -87,6 +94,35 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         return changed == 1 ? NoContent() : NotFound();
     }
 
+    [HttpPost("{classId:guid}/republish")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<IActionResult> Republish(Guid classId, RepublishClass input, CancellationToken ct)
+    {
+        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        if (teacher is null) return Forbid();
+
+        var archived = ArchivedClasses().Where(c => c.Id == classId && c.TeacherId == teacher.UserId
+            && c.OrganizationId == teacher.OrganizationId);
+        var schedule = await archived.Select(c => new { c.StartsOn, c.EndsOn, c.Term }).SingleOrDefaultAsync(ct);
+        if (schedule is null) return NotFound();
+        var end = input.EndsOn ?? schedule.EndsOn;
+        if (end is { } date && (date < Today() || (schedule.StartsOn is { } startDate && date < startDate)))
+            return BadRequest("Set an end date on or after today and the class start date.");
+
+        var term = schedule.StartsOn is { } start && end is { } finish
+            ? FormattableString.Invariant($"{start:yyyy-MM-dd} to {finish:yyyy-MM-dd}")
+            : schedule.Term;
+        var changed = await archived.ExecuteUpdateAsync(set => set
+            .SetProperty(c => c.ArchivedAt, (DateTimeOffset?)null)
+            .SetProperty(c => c.EndsOn, end)
+            .SetProperty(c => c.Term, term), ct);
+        return changed == 1 ? NoContent() : NotFound();
+    }
+
     private async Task<IQueryable<Classroom>?> OwnedActiveClass(Guid classId, CancellationToken ct)
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
@@ -101,16 +137,18 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
-    public async Task<IActionResult> InitializeCode(Guid classId, CancellationToken ct)
+    public async Task<IActionResult> InitializeCode(Guid classId, [FromQuery] bool replace, CancellationToken ct)
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
         if (teacher is null) return Forbid();
 
         var ownClass = ActiveClasses().Where(c => c.Id == classId && c.TeacherId == teacher.UserId
             && c.OrganizationId == teacher.OrganizationId);
-        var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
+        var target = await ownClass.Select(c => new { c.StartsOn }).SingleOrDefaultAsync(ct);
+        if (target is null) return NotFound();
+        var code = await NewJoinCode(teacher.OrganizationId, target.StartsOn, ct);
         var hash = Digest(code);
-        await ownClass.Where(c => c.JoinCode == null)
+        await ownClass.Where(c => replace || c.JoinCode == null)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.JoinCodeHash, hash)
                 .SetProperty(c => c.JoinCode, code).SetProperty(c => c.CodeExpiresAt, (DateTimeOffset?)null), ct);
         var result = await ownClass.Select(c => new { c.Id, c.JoinCode, c.CodeExpiresAt }).SingleOrDefaultAsync(ct);
@@ -169,18 +207,52 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     private IQueryable<Classroom> ActiveClasses()
     {
         // A class remains active through its end date in Philippine time.
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
+        var today = Today();
         return db.Set<Classroom>().Where(c => c.ArchivedAt == null && (c.EndsOn == null || c.EndsOn >= today));
     }
+
+    private IQueryable<Classroom> ArchivedClasses()
+    {
+        var today = Today();
+        return db.Set<Classroom>().Where(c => c.ArchivedAt != null || c.EndsOn < today);
+    }
+
+    private static DateOnly Today() => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
+
+    private async Task<string> NewJoinCode(Guid organizationId, DateOnly? startsOn, CancellationToken ct)
+    {
+        var organizations = db.Organizations.Where(o => o.Id == organizationId);
+        var organization = await organizations.Select(o => new { o.Name, o.JoinCodePrefix }).SingleAsync(ct);
+        var prefix = organization.JoinCodePrefix;
+        if (prefix is null)
+        {
+            var words = System.Text.RegularExpressions.Regex.Matches(organization.Name.ToUpperInvariant(), "[A-Z]+");
+            var suggestion = words.Count > 1
+                ? string.Concat(words.Take(3).Select(word => word.Value[0]))
+                : words.FirstOrDefault()?.Value ?? "ORG";
+            suggestion = suggestion.Length < 2 ? "ORG" : suggestion[..Math.Min(suggestion.Length, 3)];
+            await organizations.Where(o => o.JoinCodePrefix == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(o => o.JoinCodePrefix, suggestion), ct);
+            prefix = await organizations.Select(o => o.JoinCodePrefix).SingleAsync(ct);
+        }
+
+        var year = startsOn?.Year ?? DateTime.UtcNow.AddHours(8).Year;
+        var suffix = RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 8);
+        return FormattableString.Invariant($"{prefix}-{year:D4}-{suffix}");
+    }
+
+    private static string? NormalizeStub(string? code) => string.IsNullOrWhiteSpace(code) ? null : code.Trim();
 
     private static string Digest(string code) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
 }
 
 public sealed record ClassDetails(
-    [Required, StringLength(160)] string Name,
+    [StringLength(160)] string? Name,
     [StringLength(80)] string? Term,
     DateOnly? StartsOn,
-    DateOnly? EndsOn) : IValidatableObject
+    DateOnly? EndsOn,
+    Guid? CourseId = null,
+    [StringLength(40)] string? StubCode = null) : IValidatableObject
 {
     public string TermLabel => StartsOn is { } start && EndsOn is { } end
         ? FormattableString.Invariant($"{start:yyyy-MM-dd} to {end:yyyy-MM-dd}")
@@ -188,6 +260,9 @@ public sealed record ClassDetails(
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if (CourseId is null && string.IsNullOrWhiteSpace(Name))
+            yield return new ValidationResult("Select a course or enter a class name.", [nameof(Name), nameof(CourseId)]);
+
         if (StartsOn is null && EndsOn is null)
         {
             if (string.IsNullOrWhiteSpace(Term))
@@ -200,3 +275,5 @@ public sealed record ClassDetails(
     }
 }
 public sealed record ClassCode([Required, StringLength(64)] string Code);
+
+public sealed record RepublishClass(DateOnly? EndsOn);
