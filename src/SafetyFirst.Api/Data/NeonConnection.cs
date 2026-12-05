@@ -5,9 +5,11 @@ namespace SafetyFirst.Api.Data;
 
 internal static class NeonConnection
 {
+    public static void LoadLocalEnvironment() =>
+        Env.NoClobber().TraversePath().LoadMulti([".env.local", ".env"]);
+
     public static string? Read(string variable)
     {
-        Env.NoClobber().TraversePath().LoadMulti([".env.local", ".env"]);
         var value = Environment.GetEnvironmentVariable(variable);
         if (string.IsNullOrWhiteSpace(value)) return null;
 

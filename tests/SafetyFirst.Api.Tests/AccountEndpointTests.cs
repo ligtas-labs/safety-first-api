@@ -1,0 +1,241 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+using SafetyFirst.Api.Data;
+using SafetyFirst.Api.Features.Organizations;
+using ScottBrady.IdentityModel.Tokens;
+using Xunit;
+
+namespace SafetyFirst.Api.Tests;
+
+public sealed class AccountEndpointTests
+{
+    [LocalPostgresFact]
+    public async Task Verified_student_provisions_once_and_can_update_only_their_display_name()
+    {
+        var port = ushort.Parse(Environment.GetEnvironmentVariable(LocalPostgresFactAttribute.PortVariable)!);
+        const string issuer = "https://auth.example.test";
+        var connection = $"Host=127.0.0.1;Port={port};Database=safetyfirst_test;Username=safetyfirst_test;Password=safetyfirst_test";
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            ApplicationName = typeof(Program).Assembly.GetName().Name, EnvironmentName = "Testing"
+        });
+        builder.Configuration.Sources.Clear();
+        var subject = Guid.NewGuid().ToString();
+        var delivery = new TestMailHandler();
+        var userInfo = new TestUserInfoHandler(subject);
+        builder.Services.AddHttpClient("neon-userinfo")
+            .ConfigurePrimaryHttpMessageHandler(() => userInfo);
+        builder.Services.AddHttpClient("").ConfigurePrimaryHttpMessageHandler(() => delivery);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["AndroidOAuth:Resource"] = "https://api.example.test", ["AndroidOAuth:ClientId"] = "mobile-fixture",
+            ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = "school@example.test", ["WebOrigin"] = "https://web.example.test",
+            ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = issuer + "/test/auth"
+        });
+        builder.WebHost.UseTestServer();
+        var signingKey = new EdDsaSecurityKey(EdDsa.Create("Ed25519")) { KeyId = "fixture" };
+        var metadata = new OpenIdConnectConfiguration { Issuer = issuer };
+        metadata.SigningKeys.Add(signingKey);
+        builder.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+            options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata));
+        await using var app = Program.BuildApplication(builder);
+        await app.StartAsync();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+        await db.Database.MigrateAsync();
+        var org = new Organization { Name = "Test school", Description = "Synthetic" };
+        db.Add(org);
+        await db.SaveChangesAsync();
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri("https://localhost");
+        string Token(bool verified, string audience = issuer, string tokenIssuer = issuer,
+            DateTime? expiry = null, string? email = null) => new JsonWebTokenHandler().CreateToken(
+            new SecurityTokenDescriptor { Issuer = tokenIssuer, Audience = audience,
+                NotBefore = DateTime.UtcNow.AddMinutes(-5), Expires = expiry ?? DateTime.UtcNow.AddMinutes(2),
+                Claims = new Dictionary<string, object> { ["sub"] = subject, ["emailVerified"] = verified,
+                    ["email"] = email ?? subject + "@example.test" }, SigningCredentials = new SigningCredentials(signingKey, "EdDSA") });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PatchAsJsonAsync("/api/account", new { displayName = "Anonymous" })).StatusCode);
+        foreach (var invalid in new[] { "malformed", Token(true, tokenIssuer: "https://other-auth.example.test"),
+            Token(true, expiry: DateTime.UtcNow.AddMinutes(-1)) })
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", invalid);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        }
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true, "wrong"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(false));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/account")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var unprovisioned = await client.GetFromJsonAsync<JsonElement>("/api/account");
+        Assert.Equal("needsOnboarding", unprovisioned.GetProperty("status").GetString());
+        Assert.False(unprovisioned.TryGetProperty("id", out _));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/account/student",
+            new { organizationId = org.Id, displayName = "Learner", role = "teacher" })).StatusCode);
+        var body = new { organizationId = org.Id, displayName = "Learner" };
+        var attempts = await Task.WhenAll(client.PostAsJsonAsync("/api/account/student", body),
+            client.PostAsJsonAsync("/api/account/student", body));
+        Assert.All(attempts, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        string MobileToken(string clientId) => new JsonWebTokenHandler().CreateToken(
+            new SecurityTokenDescriptor { Issuer = issuer + "/test/auth", Audience = "https://api.example.test",
+                Expires = DateTime.UtcNow.AddMinutes(2), Claims = new Dictionary<string, object>
+                { ["sub"] = subject, ["client_id"] = clientId }, SigningCredentials = new SigningCredentials(signingKey, "EdDSA") });
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MobileToken("wrong-client"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MobileToken("mobile-fixture"));
+        var mobileProfile = await client.GetFromJsonAsync<JsonElement>("/api/account");
+        userInfo.Available = false;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        userInfo.Available = true;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var first = await attempts[0].Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(first.GetProperty("id").GetGuid(), mobileProfile.GetProperty("id").GetGuid());
+        var second = await attempts[1].Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(first.GetProperty("id").GetGuid(), second.GetProperty("id").GetGuid());
+        var issuedWebCredential = client.DefaultRequestHeaders.Authorization;
+        client.DefaultRequestHeaders.Authorization = null;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = issuedWebCredential;
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/account")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync("/api/account",
+            new { displayName = "Changed", role = "teacher" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync("/api/account",
+            new { displayName = "   " })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync("/api/account",
+            new { displayName = "Changed", id = Guid.NewGuid(), email = "other@example.test" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync($"/api/account/{Guid.NewGuid()}", new { displayName = "Changed" })).StatusCode);
+        var profile = await client.PatchAsJsonAsync("/api/account", new { displayName = "Changed" });
+        Assert.Equal("Changed", (await profile.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("displayName").GetString());
+        var learner = subject;
+        var learnerId = first.GetProperty("id").GetGuid();
+        subject = Guid.NewGuid().ToString();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true, email: learner + "@example.test"));
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/account/student", body)).StatusCode);
+        var collision = await client.GetFromJsonAsync<JsonElement>("/api/account");
+        Assert.Equal("needsOnboarding", collision.GetProperty("status").GetString());
+        subject = Guid.NewGuid().ToString();
+        db.Add(new SafetyFirst.Api.Features.Identity.UserAccount { Email = subject + "@example.test",
+            DisplayName = "Teacher", Role = "teacher", NeonAuthSubject = subject });
+        await db.SaveChangesAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var teacherProfile = await client.GetFromJsonAsync<JsonElement>("/api/account");
+        Assert.Equal("teacher", teacherProfile.GetProperty("role").GetString());
+        Assert.NotEqual(learnerId, teacherProfile.GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/account/student", body)).StatusCode);
+        var created = await client.PostAsJsonAsync("/api/organization", new { name = "Campus", description = "Lab" });
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var classResponse = await client.PostAsJsonAsync("/api/classes", new { name = "Class A", term = "1" });
+        Assert.Equal(HttpStatusCode.OK, classResponse.StatusCode);
+        var classroom = await classResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var code = classroom.GetProperty("joinCode").GetString();
+        var teacher = subject;
+        subject = learner;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes/join", new { code })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/organization/directory")).StatusCode);
+        subject = Guid.NewGuid().ToString();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var campus = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var secondRegistration = await client.PostAsJsonAsync("/api/account/student",
+            new { organizationId = campus.GetProperty("id").GetGuid(), displayName = "Sam" });
+        Assert.Equal(HttpStatusCode.OK, secondRegistration.StatusCode);
+        var secondStudent = await client.GetFromJsonAsync<JsonElement>("/api/account");
+        Assert.Equal("Sam", secondStudent.GetProperty("displayName").GetString());
+        Assert.NotEqual(learnerId, secondStudent.GetProperty("id").GetGuid());
+        Assert.NotEqual(teacherProfile.GetProperty("id").GetGuid(), secondStudent.GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/classes", new { name = "Reserved", term = "1" })).StatusCode);
+        var join = await client.PostAsJsonAsync("/api/classes/join", new { code });
+        Assert.Equal("pending", (await join.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        subject = teacher;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var ownClasses = await client.GetFromJsonAsync<JsonElement>("/api/classes");
+        Assert.Equal(code, ownClasses[0].GetProperty("joinCode").GetString());
+        var request = ownClasses[0].GetProperty("requests")[0].GetProperty("id").GetGuid();
+        var classId = classroom.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/classes/{classId}/enrollments/{request}/approve", null)).StatusCode);
+        var replaced = await client.PostAsync($"/api/classes/{classId}/join-code", null);
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        var replacement = await replaced.Content.ReadFromJsonAsync<JsonElement>();
+        var newCode = replacement.GetProperty("joinCode").GetString();
+        var refreshedClasses = await client.GetFromJsonAsync<JsonElement>("/api/classes");
+        Assert.Equal(newCode, refreshedClasses[0].GetProperty("joinCode").GetString());
+        Assert.Equal(code, newCode);
+        var learnerInCampus = Guid.NewGuid().ToString();
+        subject = learnerInCampus;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/account/student",
+            new { organizationId = campus.GetProperty("id").GetGuid(), displayName = "New learner" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"/api/classes/{classId}/join-code", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/classes/join", new { code = newCode })).StatusCode);
+        var studentClasses = await client.GetFromJsonAsync<JsonElement>("/api/classes");
+        Assert.False(studentClasses[0].TryGetProperty("joinCode", out _));
+        subject = teacher;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var directory = await client.GetFromJsonAsync<JsonElement>("/api/organization/directory");
+        Assert.Equal("Sam", directory.GetProperty("classes")[0].GetProperty("roster")[0].GetProperty("displayName").GetString());
+        var invitedSubject = Guid.NewGuid().ToString();
+        var invitedEmail = invitedSubject + "@example.test";
+        db.Add(new SafetyFirst.Api.Features.Identity.UserAccount { Email = invitedEmail,
+            DisplayName = "Invited teacher", Role = "teacher", NeonAuthSubject = invitedSubject });
+        await db.SaveChangesAsync();
+        var invitation = await client.PostAsJsonAsync("/api/organization/invitations", new { email = invitedEmail });
+        Assert.Equal(HttpStatusCode.Accepted, invitation.StatusCode);
+        Assert.Equal(invitedEmail, delivery.Recipient);
+        var accept = new { token = delivery.Code };
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/organization/invitations/accept", accept)).StatusCode);
+        subject = invitedSubject;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        for (var i = 0; i < 2; i++)
+            Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/organization/invitations/accept", accept)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/organization/directory")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = null;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
+        subject = learner;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var restoredProfile = await client.GetFromJsonAsync<JsonElement>("/api/account");
+        Assert.Equal(learnerId, restoredProfile.GetProperty("id").GetGuid());
+        Assert.Equal("Changed", restoredProfile.GetProperty("displayName").GetString());
+    }
+
+    private sealed class TestUserInfoHandler(string subject) : HttpMessageHandler
+    {
+        public bool Available { get; set; } = true;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("https://auth.example.test/test/auth/oauth2/userinfo", request.RequestUri!.ToString());
+            if (!Available)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+                Content = JsonContent.Create(new { sub = subject, email = subject + "@example.test", email_verified = true })
+            });
+        }
+    }
+    private sealed class TestMailHandler : HttpMessageHandler
+    {
+        public string? Code { get; private set; }
+        public string? Recipient { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("https://api.resend.com/emails", request.RequestUri!.ToString());
+            Assert.Equal("fixture", request.Headers.Authorization!.Parameter);
+            var message = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            Recipient = message.GetProperty("to")[0].GetString();
+            Code = message.GetProperty("text").GetString()!.Split("#token=")[1];
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+}

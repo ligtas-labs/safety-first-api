@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Health;
+using SafetyFirst.Api.Features.Identity;
 using Scalar.AspNetCore;
 
 var printPostgresVersion = args is ["--postgres-version"];
+NeonConnection.LoadLocalEnvironment();
 var builder = WebApplication.CreateBuilder(printPostgresVersion ? [] : args);
 
 if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("DefaultConnection")))
@@ -32,8 +34,21 @@ public partial class Program
         var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
         builder.Services.AddDbContext<SafetyFirstDbContext>(options => options.UseNpgsql(connectionString));
         builder.Services.AddSingleton<IPostgresReadinessProbe, PostgresReadinessProbe>();
+        var webOrigin = builder.Configuration["WebOrigin"];
+        if (!string.IsNullOrWhiteSpace(webOrigin))
+        {
+            builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+                policy.WithOrigins(webOrigin).AllowAnyHeader().WithMethods("GET", "POST", "PATCH")));
+        }
+        builder.Services.AddNeonAuthentication(builder.Configuration);
+        builder.Services.AddHttpClient();
         builder.Services.AddControllers();
-        builder.Services.AddOpenApi();
+        builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
+        {
+            // Resolve operations against the document's origin, including behind TLS termination.
+            document.Servers = [new() { Url = "/" }];
+            return Task.CompletedTask;
+        }));
 
         var app = builder.Build();
         if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("ApiDocs:Enabled"))
@@ -43,6 +58,8 @@ public partial class Program
         }
 
         app.UseHttpsRedirection();
+        if (!string.IsNullOrWhiteSpace(webOrigin)) app.UseCors();
+        app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
         return app;

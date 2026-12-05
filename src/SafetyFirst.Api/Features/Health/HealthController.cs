@@ -7,6 +7,8 @@ namespace SafetyFirst.Api.Features.Health;
 public sealed class HealthController(IConfiguration config, IPostgresReadinessProbe probe) : ControllerBase
 {
     [HttpGet("/health/ready")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(503)]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
         var connectionString = config.GetConnectionString("DefaultConnection");
