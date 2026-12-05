@@ -40,17 +40,23 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(415)]
-    public async Task<IActionResult> Create(ClassDetails input, CancellationToken ct)
+    public async Task<IActionResult> Create(CreateClass input, CancellationToken ct)
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
         if (teacher is null) return Forbid();
         if (input.CourseId is not { } courseId) return BadRequest("Select a course before creating a class.");
+        if (input.StartsOn is not { } start || input.EndsOn is not { } end || end < start)
+            return ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
+            {
+                [nameof(input.StartsOn)] = ["Enter a valid class date range."],
+                [nameof(input.EndsOn)] = ["End date must be on or after the start date."]
+            }));
         var course = await db.Set<Course>().SingleOrDefaultAsync(
             c => c.Id == courseId && c.OrganizationId == teacher.OrganizationId, ct);
         if (course is null) return BadRequest("Select a course from your organization.");
         var code = await NewJoinCode(teacher.OrganizationId, input.StartsOn, ct);
         var classroom = new Classroom { TeacherId = teacher.UserId, OrganizationId = teacher.OrganizationId,
-            Name = course.Title, CourseId = course.Id, StubCode = NormalizeStub(input.StubCode), Term = input.TermLabel, StartsOn = input.StartsOn, EndsOn = input.EndsOn, JoinCodeHash = Digest(code), JoinCode = code };
+            Name = course.Title, CourseId = course.Id, StubCode = NormalizeStub(input.StubCode), Term = FormatTerm(start, end), StartsOn = input.StartsOn, EndsOn = input.EndsOn, JoinCodeHash = Digest(code), JoinCode = code };
         db.Add(classroom);
         await db.SaveChangesAsync(ct);
         return Ok(new { classroom.Id, joinCode = code, classroom.CodeExpiresAt });
@@ -62,17 +68,16 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
-    public async Task<IActionResult> Update(Guid classId, ClassDetails input, CancellationToken ct)
+    public async Task<IActionResult> Update(Guid classId, UpdateClass input, CancellationToken ct)
     {
         var classes = await OwnedActiveClass(classId, ct);
         if (classes is null) return Forbid();
 
         var stubCode = NormalizeStub(input.StubCode);
-        var name = input.Name?.Trim();
+        var term = input.StartsOn is { } start && input.EndsOn is { } end ? FormatTerm(start, end) : null;
         var changed = await classes.ExecuteUpdateAsync(set => set
-            .SetProperty(c => c.Name, c => c.CourseId == null && name != null ? name : c.Name)
             .SetProperty(c => c.StubCode, c => input.StubCode == null ? c.StubCode : stubCode)
-            .SetProperty(c => c.Term, input.TermLabel)
+            .SetProperty(c => c.Term, c => term ?? c.Term)
             .SetProperty(c => c.StartsOn, c => input.StartsOn ?? c.StartsOn)
             .SetProperty(c => c.EndsOn, c => input.EndsOn ?? c.EndsOn), ct);
         return changed == 1 ? NoContent() : NotFound();
@@ -105,7 +110,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
         if (teacher is null) return Forbid();
 
-        var archived = ArchivedClasses().Where(c => c.Id == classId && c.TeacherId == teacher.UserId
+        var archived = ArchivedClasses().Where(c => c.CourseId != null && c.Id == classId && c.TeacherId == teacher.UserId
             && c.OrganizationId == teacher.OrganizationId);
         var schedule = await archived.Select(c => new { c.StartsOn, c.EndsOn, c.Term }).SingleOrDefaultAsync(ct);
         if (schedule is null) return NotFound();
@@ -114,7 +119,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
             return BadRequest("Set an end date on or after today and the class start date.");
 
         var term = schedule.StartsOn is { } start && end is { } finish
-            ? FormattableString.Invariant($"{start:yyyy-MM-dd} to {finish:yyyy-MM-dd}")
+            ? FormatTerm(start, finish)
             : schedule.Term;
         var changed = await archived.ExecuteUpdateAsync(set => set
             .SetProperty(c => c.ArchivedAt, (DateTimeOffset?)null)
@@ -208,14 +213,17 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     {
         // A class remains active through its end date in Philippine time.
         var today = Today();
-        return db.Set<Classroom>().Where(c => c.ArchivedAt == null && (c.EndsOn == null || c.EndsOn >= today));
+        return db.Set<Classroom>().Where(c => c.CourseId != null && c.ArchivedAt == null && (c.EndsOn == null || c.EndsOn >= today));
     }
 
     private IQueryable<Classroom> ArchivedClasses()
     {
         var today = Today();
-        return db.Set<Classroom>().Where(c => c.ArchivedAt != null || c.EndsOn < today);
+        return db.Set<Classroom>().Where(c => c.CourseId == null || c.ArchivedAt != null || c.EndsOn < today);
     }
+
+    private static string FormatTerm(DateOnly start, DateOnly end) =>
+        FormattableString.Invariant($"{start:yyyy-MM-dd} to {end:yyyy-MM-dd}");
 
     private static DateOnly Today() => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
 
@@ -246,34 +254,25 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     private static string Digest(string code) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
 }
 
-public sealed record ClassDetails(
-    [StringLength(160)] string? Name,
-    [StringLength(80)] string? Term,
+public sealed record CreateClass(
+    Guid? CourseId,
     DateOnly? StartsOn,
     DateOnly? EndsOn,
-    Guid? CourseId = null,
-    [StringLength(40)] string? StubCode = null) : IValidatableObject
-{
-    public string TermLabel => StartsOn is { } start && EndsOn is { } end
-        ? FormattableString.Invariant($"{start:yyyy-MM-dd} to {end:yyyy-MM-dd}")
-        : Term?.Trim() ?? "";
+    [StringLength(40)] string? StubCode);
 
+public sealed record UpdateClass(
+    DateOnly? StartsOn,
+    DateOnly? EndsOn,
+    [StringLength(40)] string? StubCode) : IValidatableObject
+{
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (CourseId is null && string.IsNullOrWhiteSpace(Name))
-            yield return new ValidationResult("Select a course or enter a class name.", [nameof(Name), nameof(CourseId)]);
-
-        if (StartsOn is null && EndsOn is null)
-        {
-            if (string.IsNullOrWhiteSpace(Term))
-                yield return new ValidationResult("Enter a class date range.", [nameof(StartsOn), nameof(EndsOn)]);
-        }
-        else if (StartsOn is null || EndsOn is null || EndsOn < StartsOn)
-        {
-            yield return new ValidationResult("End date must be on or after the start date.", [nameof(StartsOn), nameof(EndsOn)]);
-        }
+        if (StartsOn is null && EndsOn is null) yield break;
+        if (StartsOn is null || EndsOn is null || EndsOn < StartsOn)
+            yield return new ValidationResult("Enter both dates, with the end date on or after the start date.", [nameof(StartsOn), nameof(EndsOn)]);
     }
 }
+
 public sealed record ClassCode([Required, StringLength(64)] string Code);
 
 public sealed record RepublishClass(DateOnly? EndsOn);

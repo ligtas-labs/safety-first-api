@@ -187,7 +187,9 @@ POST /api/organization creates an organization and its manager membership atomic
 
 Create a course with POST /api/courses (title, optional code), then create its class offering with POST /api/classes (courseId, startsOn, endsOn, optional stubCode). Share the stable join code with students in that organization. The class owner's class list includes the code. For older classes with only a saved hash, POST /api/classes/{classId}/join-code initializes a visible code once. POST /api/classes/join accepts code. GET /api/classes shows a student's enrollment status or a teacher's classes with pending requests. Only the owning teacher can approve a request via POST /api/classes/{classId}/enrollments/{enrollmentId}/approve.
 
-Use GET /api/classes?archived=true to read archived offerings. Owners and previously approved students can see details. Owners can republish with POST /api/classes/{classId}/republish and a JSON body. Include endsOn when the existing end date has passed.
+Use PATCH /api/classes/{classId} to edit an active offering. Send startsOn and endsOn together to change the schedule, and send stubCode to change the stub code. Omitted fields keep their existing values. An empty stubCode clears it.
+
+Use GET /api/classes?archived=true to read archived offerings. Legacy classes without a course appear here as read-only records and cannot accept joins or be republished. Owners and previously approved students can see details. Owners can republish with POST /api/classes/{classId}/republish and a JSON body. Include endsOn when the existing end date has passed.
 
 The additive AddOrganizations migration leaves existing classes unmapped. Before exposing legacy classes, an operator must confirm their organization, the teacher's membership, and student enrollment mappings. Set the class organization only after that review. Migration execution on shared databases is a separate rollout step.
 

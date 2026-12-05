@@ -142,7 +142,9 @@ public sealed class AccountEndpointTests
         var initialCourse = await client.PostAsJsonAsync("/api/courses", new { title = "Class A" });
         Assert.Equal(HttpStatusCode.OK, initialCourse.StatusCode);
         var initialCourseId = (await initialCourse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        var classResponse = await client.PostAsJsonAsync("/api/classes", new { courseId = initialCourseId, term = "1" });
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes", new { courseId = initialCourseId })).StatusCode);
+        var classResponse = await client.PostAsJsonAsync("/api/classes", new { courseId = initialCourseId, startsOn = today, endsOn = today.AddDays(7) });
         Assert.Equal(HttpStatusCode.OK, classResponse.StatusCode);
         var classroom = await classResponse.Content.ReadFromJsonAsync<JsonElement>();
         var code = classroom.GetProperty("joinCode").GetString();
@@ -209,7 +211,6 @@ public sealed class AccountEndpointTests
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/organization/directory")).StatusCode);
         subject = teacher;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
         var expired = new { courseId = initialCourseId, startsOn = today.AddDays(-7), endsOn = today.AddDays(-1) };
         var expiredResponse = await client.PostAsJsonAsync("/api/classes", expired);
         Assert.Equal(HttpStatusCode.OK, expiredResponse.StatusCode);
@@ -227,15 +228,19 @@ public sealed class AccountEndpointTests
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
 
         var classPath = $"/api/classes/{classId}";
-        var changes = new { name = "Revised class", term = "2" };
+        var changes = new { startsOn = today, endsOn = today.AddDays(30), stubCode = "749" };
         Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync(classPath, changes)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(classPath + "/archive", null)).StatusCode);
 
         subject = teacher;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync(classPath, new { name = " ", term = "2" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync(classPath, new { startsOn = today })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(classPath, changes)).StatusCode);
-        Assert.Equal("2", (await client.GetFromJsonAsync<JsonElement>("/api/classes"))[0].GetProperty("term").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(classPath, new { stubCode = "750" })).StatusCode);
+        var editedClass = (await client.GetFromJsonAsync<JsonElement>("/api/classes"))[0];
+        Assert.Equal(changes.startsOn, editedClass.GetProperty("startsOn").Deserialize<DateOnly>());
+        Assert.Equal(changes.endsOn, editedClass.GetProperty("endsOn").Deserialize<DateOnly>());
+        Assert.Equal("750", editedClass.GetProperty("stubCode").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(classPath + "/archive", null)).StatusCode);
         Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/classes")).GetArrayLength());
         Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync(classPath, changes)).StatusCode);
@@ -298,6 +303,19 @@ public sealed class AccountEndpointTests
         var offering = Assert.Single(joined.EnumerateArray(), row => row.GetProperty("id").GetGuid() == offeringId);
         Assert.Equal("ENGG 1030", offering.GetProperty("courseCode").GetString());
         Assert.Equal("749", offering.GetProperty("stubCode").GetString());
+
+        await db.Set<SafetyFirst.Api.Features.Classes.Classroom>().Where(c => c.Id == offeringId)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.CourseId, (Guid?)null));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes/join", new { code = rotatedCode })).StatusCode);
+        subject = teacher;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var legacyPath = $"/api/classes/{offeringId}";
+        Assert.DoesNotContain((await client.GetFromJsonAsync<JsonElement>("/api/classes")).EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == offeringId);
+        Assert.Contains((await client.GetFromJsonAsync<JsonElement>("/api/classes?archived=true")).EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == offeringId);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync(legacyPath, changes)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(legacyPath + "/republish", new { })).StatusCode);
 
         client.DefaultRequestHeaders.Authorization = null;
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);
