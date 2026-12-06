@@ -35,6 +35,8 @@ public sealed class OpenApiContractTests
         AssertResponses("/api/account", "patch", "200", "400", "401", "403", "415");
         AssertResponses("/api/account/organizations", "get", "200", "401", "403");
         AssertResponses("/api/account/student", "post", "200", "400", "401", "403", "409", "415");
+        AssertResponses("/api/courses/catalog", "get", "200", "400", "401", "403");
+        AssertResponses("/api/courses/{courseId}", "patch", "204", "400", "401", "403", "404", "409", "415");
         AssertResponses("/api/classes", "get", "200", "401", "403");
         AssertResponses("/api/classes", "post", "200", "400", "401", "403", "415");
         AssertResponses("/api/classes/{classId}/join-code", "post", "200", "401", "403", "404");

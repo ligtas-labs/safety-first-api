@@ -23,6 +23,32 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         return Ok(courses);
     }
 
+    [HttpGet("catalog")]
+    [EndpointSummary("List an offset page of organization courses")]
+    [EndpointDescription("Courses are sorted by title, code, and ID. The total counts all courses in the caller's organization. Active class counts include only offerings taught by the caller.")]
+    [ProducesResponseType<CourseCatalogPage>(200)]
+    [ProducesResponseType<ValidationProblemDetails>(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    public async Task<IActionResult> Catalog(CancellationToken ct,
+        [FromQuery, Range(0, int.MaxValue)] int offset = 0,
+        [FromQuery, Range(1, 50)] int limit = 10)
+    {
+        var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        if (membership is null) return Forbid();
+
+        var courses = db.Set<Course>().Where(c => c.OrganizationId == membership.OrganizationId);
+        var total = await courses.CountAsync(ct);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
+        var activeClasses = db.Set<Classroom>().Where(c => c.OrganizationId == membership.OrganizationId
+            && c.TeacherId == membership.UserId && c.ArchivedAt == null && (c.EndsOn == null || c.EndsOn >= today));
+        var items = await courses.OrderBy(c => c.Title).ThenBy(c => c.Code).ThenBy(c => c.Id)
+            .Skip(offset).Take(limit)
+            .Select(c => new CourseCatalogItem(c.Id, c.Title, c.Code, activeClasses.Count(classroom => classroom.CourseId == c.Id)))
+            .ToListAsync(ct);
+        return Ok(new CourseCatalogPage(items, total, offset, limit));
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create(CourseDetails input, CancellationToken ct)
     {
@@ -33,7 +59,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         {
             OrganizationId = membership.OrganizationId,
             Title = input.Title.Trim(),
-            Code = string.IsNullOrWhiteSpace(input.Code) ? null : input.Code.Trim().ToUpperInvariant()
+            Code = NormalizeCode(input.Code)
         };
         db.Add(course);
         try { await db.SaveChangesAsync(ct); }
@@ -44,6 +70,47 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
 
         return Ok(new { course.Id, course.Title, course.Code });
     }
+
+    [HttpPatch("{courseId:guid}")]
+    [EndpointSummary("Edit an organization course")]
+    [EndpointDescription("Only organization managers can edit the title and code of a shared course. Its ID and linked class offerings are preserved.")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType<ValidationProblemDetails>(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    [ProducesResponseType(415)]
+    public async Task<IActionResult> Update(Guid courseId, CourseDetails input, CancellationToken ct)
+    {
+        var manager = await db.CallerMembership(User)
+            .SingleOrDefaultAsync(m => m.IsManager && m.User.Role == "teacher", ct);
+        if (manager is null) return Forbid();
+
+        var course = await db.Set<Course>().SingleOrDefaultAsync(
+            c => c.Id == courseId && c.OrganizationId == manager.OrganizationId, ct);
+        if (course is null) return NotFound();
+
+        course.Title = input.Title.Trim();
+        course.Code = NormalizeCode(input.Code);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return Problem(statusCode: 409, detail: "A course in this organization already uses that code.");
+        }
+
+        return NoContent();
+    }
+
+    private static string? NormalizeCode(string? code) =>
+        string.IsNullOrWhiteSpace(code) ? null : code.Trim().ToUpperInvariant();
 }
 
 public sealed record CourseDetails([Required, StringLength(160)] string Title, [StringLength(40)] string? Code);
+
+
+public sealed record CourseCatalogItem(Guid Id, string Title, string? Code, int ActiveClassCount);
+public sealed record CourseCatalogPage(IReadOnlyList<CourseCatalogItem> Items, int Total, int Offset, int Limit);

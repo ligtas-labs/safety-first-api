@@ -287,6 +287,12 @@ public sealed class AccountEndpointTests
         var courseId = (await courseResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/courses",
             new { title = "Duplicate", code = " ENGG 1030 " })).StatusCode);
+        var coursePath = $"/api/courses/{courseId}";
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync(coursePath, new { title = "   " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync($"/api/courses/{Guid.NewGuid()}",
+            new { title = "Missing" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PatchAsJsonAsync($"/api/courses/{initialCourseId}",
+            new { title = "Duplicate", code = " engg 1030 " })).StatusCode);
         var firstOffering = await client.PostAsJsonAsync("/api/classes",
             new { courseId, stubCode = "749", startsOn = today, endsOn = today.AddDays(30) });
         var secondOffering = await client.PostAsJsonAsync("/api/classes",
@@ -303,10 +309,29 @@ public sealed class AccountEndpointTests
         Assert.Equal(HttpStatusCode.OK, rotation.StatusCode);
         var rotatedCode = (await rotation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("joinCode").GetString();
         Assert.NotEqual(offeringCode, rotatedCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(coursePath,
+            new { title = " Construction Safety ", code = " engg 1030 " })).StatusCode);
+        var firstPage = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?offset=0&limit=1");
+        var secondPage = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?offset=1&limit=1");
+        Assert.Equal(2, firstPage.GetProperty("total").GetInt32());
+        Assert.Equal(initialCourseId, Assert.Single(firstPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var pagedCourse = Assert.Single(secondPage.GetProperty("items").EnumerateArray());
+        Assert.Equal(courseId, pagedCourse.GetProperty("id").GetGuid());
+        Assert.Equal(2, pagedCourse.GetProperty("activeClassCount").GetInt32());
+        var pastEnd = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?offset=20&limit=1");
+        Assert.Empty(pastEnd.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/courses/catalog?offset=-1")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/courses/catalog?limit=51")).StatusCode);
+
+        subject = invitedSubject;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PatchAsJsonAsync(coursePath,
+            new { title = "Cannot edit shared catalog" })).StatusCode);
 
         subject = learnerInCampus;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/courses")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/courses/catalog")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes/join", new { code = offeringCode })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/classes/join",
             new { code = $" {rotatedCode!.ToLowerInvariant()} " })).StatusCode);
@@ -314,6 +339,7 @@ public sealed class AccountEndpointTests
         var offering = Assert.Single(joined.EnumerateArray(), row => row.GetProperty("id").GetGuid() == offeringId);
         Assert.Equal("ENGG 1030", offering.GetProperty("courseCode").GetString());
         Assert.Equal("749", offering.GetProperty("stubCode").GetString());
+        Assert.Equal("Construction Safety", offering.GetProperty("name").GetString());
 
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"/api/classes/{classId}/enrollments/{request}/revoke", null)).StatusCode);
         subject = teacher;
