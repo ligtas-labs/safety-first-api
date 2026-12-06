@@ -318,6 +318,14 @@ public sealed class AccountEndpointTests
         var pagedCourse = Assert.Single(secondPage.GetProperty("items").EnumerateArray());
         Assert.Equal(courseId, pagedCourse.GetProperty("id").GetGuid());
         Assert.Equal(2, pagedCourse.GetProperty("activeClassCount").GetInt32());
+        var filteredPage = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?search=engg&activity=with-classes");
+        Assert.Equal(1, filteredPage.GetProperty("total").GetInt32());
+        Assert.Equal(courseId, Assert.Single(filteredPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var noActiveClasses = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?activity=without-classes");
+        Assert.Equal(0, noActiveClasses.GetProperty("total").GetInt32());
+        var sortedPage = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?sort=title&direction=desc&limit=1");
+        Assert.Equal(courseId, Assert.Single(sortedPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/courses/catalog?sort=unknown")).StatusCode);
         var pastEnd = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?offset=20&limit=1");
         Assert.Empty(pastEnd.GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/courses/catalog?offset=-1")).StatusCode);

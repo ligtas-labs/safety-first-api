@@ -187,7 +187,7 @@ POST /api/organization creates an organization and its manager membership atomic
 
 Create a course with POST /api/courses (non-blank title, optional code), then create a class offering with POST /api/classes (courseId, startsOn, endsOn, optional stubCode). The owning teacher can issue or renew a code with POST /api/classes/{classId}/join-code or replace it with ?replace=true. A replaced or expired code cannot be used. A class must remain active for its code to work.
 
-GET /api/courses/catalog?offset=0&limit=10 returns the teacher catalog page as items, total, offset, and limit. Offsets are zero-based, and limit accepts 1 to 50. Courses are ordered by title, code, then ID. Each item includes the caller's active class count for that course. GET /api/courses remains the unpaginated lookup used for course navigation.
+GET /api/courses/catalog?offset=0&limit=10 returns the teacher catalog page as items, total, offset, and limit. Offsets are zero-based, and limit accepts 1 to 50. Search matches course title or code. Use activity=with-classes or activity=without-classes to filter by your active offerings. The sort parameter accepts title, code, or classes, and direction accepts asc or desc. Matching records are counted before pagination. Each item includes the caller's active class count for that course. GET /api/courses remains the unpaginated lookup used for course navigation.
 
 Organization managers can update a shared course with PATCH /api/courses/{courseId}. Send a non-blank title and an optional code. An empty or omitted code clears the existing code. The course and its linked class offerings retain their IDs, and the updated title appears in class lists. A duplicate code returns 409.
 
