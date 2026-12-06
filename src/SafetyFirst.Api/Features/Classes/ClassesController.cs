@@ -58,14 +58,15 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
                 [nameof(input.StartsOn)] = ["Enter a valid class date range."],
                 [nameof(input.EndsOn)] = ["End date must be on or after the start date."]
             }));
-        var course = await db.Set<Course>().SingleOrDefaultAsync(
-            c => c.Id == courseId && c.OrganizationId == teacher.OrganizationId, ct);
-        if (course is null) return BadRequest("Select a course from your organization.");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var course = await Course.LockAsync(db, courseId, teacher.OrganizationId, ct);
+        if (course is null || course.UnpublishedAt is not null) return BadRequest("Select a published course from your organization.");
         var code = await NewJoinCode(teacher.OrganizationId, input.StartsOn, ct);
         var classroom = new Classroom { TeacherId = teacher.UserId, OrganizationId = teacher.OrganizationId,
             Name = course.Title, CourseId = course.Id, StubCode = NormalizeStub(input.StubCode), Term = FormatTerm(start, end), StartsOn = input.StartsOn, EndsOn = input.EndsOn, JoinCodeHash = Digest(code), JoinCode = code };
         db.Add(classroom);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return Ok(new { classroom.Id, joinCode = code, classroom.CodeExpiresAt });
     }
 
@@ -112,6 +113,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
+    [ProducesResponseType<ProblemDetails>(409)]
     public async Task<IActionResult> Republish(Guid classId, RepublishClass input, CancellationToken ct)
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
@@ -119,8 +121,14 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
 
         var archived = ArchivedClasses().Where(c => c.CourseId != null && c.Id == classId && c.TeacherId == teacher.UserId
             && c.OrganizationId == teacher.OrganizationId);
-        var schedule = await archived.Select(c => new { c.StartsOn, c.EndsOn, c.Term }).SingleOrDefaultAsync(ct);
-        if (schedule is null) return NotFound();
+        var schedule = await archived.Select(c => new { c.CourseId, c.StartsOn, c.EndsOn, c.Term }).SingleOrDefaultAsync(ct);
+        if (schedule?.CourseId is not { } courseId) return NotFound();
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var course = await Course.LockAsync(db, courseId, teacher.OrganizationId, ct);
+        if (course is null) return NotFound();
+        if (course.UnpublishedAt is not null)
+            return Problem(statusCode: 409, detail: "Publish the course before republishing this class.");
         var end = input.EndsOn ?? schedule.EndsOn;
         if (end is { } date && (date < Today() || (schedule.StartsOn is { } startDate && date < startDate)))
             return BadRequest("Set an end date on or after today and the class start date.");
@@ -128,10 +136,11 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         var term = schedule.StartsOn is { } start && end is { } finish
             ? FormatTerm(start, finish)
             : schedule.Term;
-        var changed = await archived.ExecuteUpdateAsync(set => set
+        var changed = await archived.Where(c => c.CourseId == courseId).ExecuteUpdateAsync(set => set
             .SetProperty(c => c.ArchivedAt, (DateTimeOffset?)null)
             .SetProperty(c => c.EndsOn, end)
             .SetProperty(c => c.Term, term), ct);
+        await transaction.CommitAsync(ct);
         return changed == 1 ? NoContent() : NotFound();
     }
 

@@ -12,20 +12,22 @@ namespace SafetyFirst.Api.Features.Classes;
 public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> List(CancellationToken ct)
+    public async Task<IActionResult> List(CancellationToken ct, [FromQuery] bool includeUnpublished = false)
     {
         var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
         if (membership is null) return Forbid();
 
-        var courses = await db.Set<Course>().Where(c => c.OrganizationId == membership.OrganizationId)
+        var canViewUnpublished = includeUnpublished && membership.IsManager;
+        var courses = await db.Set<Course>().Where(c => c.OrganizationId == membership.OrganizationId
+            && (canViewUnpublished || c.UnpublishedAt == null))
             .OrderBy(c => c.Title).ThenBy(c => c.Code)
-            .Select(c => new { c.Id, c.Title, c.Code }).ToListAsync(ct);
+            .Select(c => new { c.Id, c.Title, c.Code, unpublished = c.UnpublishedAt != null }).ToListAsync(ct);
         return Ok(courses);
     }
 
     [HttpGet("catalog")]
     [EndpointSummary("List an offset page of organization courses")]
-    [EndpointDescription("Courses are sorted by title, code, and ID. The total counts all courses in the caller's organization. Active class counts include only offerings taught by the caller.")]
+    [EndpointDescription("Courses are sorted by title, code, and ID. The total counts matching courses in the caller's organization. Active class counts include only offerings taught by the caller.")]
     [ProducesResponseType<CourseCatalogPage>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType(401)]
@@ -36,12 +38,15 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         [FromQuery, StringLength(160)] string? search = null,
         [FromQuery, RegularExpression("^(all|with-classes|without-classes)$")] string activity = "all",
         [FromQuery, RegularExpression("^(title|code|classes)$")] string sort = "title",
-        [FromQuery, RegularExpression("^(asc|desc)$")] string direction = "asc")
+        [FromQuery, RegularExpression("^(asc|desc)$")] string direction = "asc",
+        [FromQuery] bool unpublished = false)
     {
         var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
         if (membership is null) return Forbid();
 
-        var courses = db.Set<Course>().Where(c => c.OrganizationId == membership.OrganizationId);
+        if (unpublished && !membership.IsManager) return Forbid();
+        var courses = db.Set<Course>().Where(c => c.OrganizationId == membership.OrganizationId
+            && (c.UnpublishedAt != null) == unpublished);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLowerInvariant();
@@ -69,7 +74,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         };
         var items = await ordered.ThenBy(c => c.Title).ThenBy(c => c.Code).ThenBy(c => c.Id)
             .Skip(offset).Take(limit)
-            .Select(c => new CourseCatalogItem(c.Id, c.Title, c.Code, activeClasses.Count(classroom => classroom.CourseId == c.Id)))
+            .Select(c => new CourseCatalogItem(c.Id, c.Title, c.Code, activeClasses.Count(classroom => classroom.CourseId == c.Id), unpublished))
             .ToListAsync(ct);
         return Ok(new CourseCatalogPage(items, total, offset, limit));
     }
@@ -113,7 +118,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         if (manager is null) return Forbid();
 
         var course = await db.Set<Course>().SingleOrDefaultAsync(
-            c => c.Id == courseId && c.OrganizationId == manager.OrganizationId, ct);
+            c => c.Id == courseId && c.OrganizationId == manager.OrganizationId && c.UnpublishedAt == null, ct);
         if (course is null) return NotFound();
 
         course.Title = input.Title.Trim();
@@ -130,6 +135,49 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         return NoContent();
     }
 
+    [HttpPost("{courseId:guid}/unpublish")]
+    [EndpointSummary("Unpublish an organization course")]
+    [EndpointDescription("Organization managers can unpublish courses after their active offerings have ended or been archived. Linked records are preserved.")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    public Task<IActionResult> Unpublish(Guid courseId, CancellationToken ct) =>
+        SetPublished(courseId, false, ct);
+
+    [HttpPost("{courseId:guid}/publish")]
+    [EndpointSummary("Publish an organization course")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public Task<IActionResult> Publish(Guid courseId, CancellationToken ct) =>
+        SetPublished(courseId, true, ct);
+
+    private async Task<IActionResult> SetPublished(Guid courseId, bool published, CancellationToken ct)
+    {
+        var manager = await db.CallerMembership(User)
+            .SingleOrDefaultAsync(m => m.IsManager && m.User.Role == "teacher", ct);
+        if (manager is null) return Forbid();
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var course = await Course.LockAsync(db, courseId, manager.OrganizationId, ct);
+        if (course is null) return NotFound();
+        if ((course.UnpublishedAt is null) == published) return NoContent();
+
+        var now = DateTimeOffset.UtcNow;
+        var today = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(8)).DateTime);
+        if (!published && await db.Set<Classroom>().AnyAsync(c => c.CourseId == courseId && c.ArchivedAt == null
+            && (c.EndsOn == null || c.EndsOn >= today), ct))
+            return Problem(statusCode: 409, detail: "Archive the active class offerings before unpublishing this course.");
+
+        course.UnpublishedAt = published ? null : now;
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return NoContent();
+    }
+
     private static string? NormalizeCode(string? code) =>
         string.IsNullOrWhiteSpace(code) ? null : code.Trim().ToUpperInvariant();
 }
@@ -137,5 +185,5 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
 public sealed record CourseDetails([Required, StringLength(160)] string Title, [StringLength(40)] string? Code);
 
 
-public sealed record CourseCatalogItem(Guid Id, string Title, string? Code, int ActiveClassCount);
+public sealed record CourseCatalogItem(Guid Id, string Title, string? Code, int ActiveClassCount, bool Unpublished);
 public sealed record CourseCatalogPage(IReadOnlyList<CourseCatalogItem> Items, int Total, int Offset, int Limit);

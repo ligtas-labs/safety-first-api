@@ -331,10 +331,15 @@ public sealed class AccountEndpointTests
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/courses/catalog?offset=-1")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/courses/catalog?limit=51")).StatusCode);
 
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync(coursePath + "/unpublish", null)).StatusCode);
+
         subject = invitedSubject;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PatchAsJsonAsync(coursePath,
             new { title = "Cannot edit shared catalog" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(coursePath + "/unpublish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(coursePath + "/publish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/courses/catalog?unpublished=true")).StatusCode);
 
         subject = learnerInCampus;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
@@ -392,6 +397,30 @@ public sealed class AccountEndpointTests
             row => row.GetProperty("id").GetGuid() == offeringId);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync(legacyPath, changes)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(legacyPath + "/republish", new { })).StatusCode);
+
+        var publicationCourse = await client.PostAsJsonAsync("/api/courses", new { title = "Course publication fixture" });
+        var publicationId = (await publicationCourse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var publicationPath = $"/api/courses/{publicationId}";
+        var historicalClass = await client.PostAsJsonAsync("/api/classes",
+            new { courseId = publicationId, startsOn = today.AddDays(-7), endsOn = today.AddDays(-1) });
+        Assert.Equal(HttpStatusCode.OK, historicalClass.StatusCode);
+        var historicalClassId = (await historicalClass.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(publicationPath + "/unpublish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(publicationPath + "/unpublish", null)).StatusCode);
+        Assert.DoesNotContain((await client.GetFromJsonAsync<JsonElement>("/api/courses")).EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == publicationId);
+        var unpublished = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?unpublished=true");
+        Assert.Equal(publicationId, Assert.Single(unpublished.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes",
+            new { courseId = publicationId, startsOn = today, endsOn = today })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/classes/{historicalClassId}/republish",
+            new { endsOn = today })).StatusCode);
+        Assert.Contains((await client.GetFromJsonAsync<JsonElement>("/api/classes?archived=true")).EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == historicalClassId && row.GetProperty("courseId").GetGuid() == publicationId);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(publicationPath + "/publish", null)).StatusCode);
+        Assert.Contains((await client.GetFromJsonAsync<JsonElement>("/api/courses")).EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == publicationId);
 
         client.DefaultRequestHeaders.Authorization = null;
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/account")).StatusCode);

@@ -393,6 +393,10 @@ namespace SafetyFirst.Api.Migrations
                         .HasColumnType("character varying(160)")
                         .HasColumnName("title");
 
+                    b.Property<DateTimeOffset?>("UnpublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unpublished_at");
+
                     b.HasKey("Id");
 
                     b.HasIndex("OrganizationId", "Code")
