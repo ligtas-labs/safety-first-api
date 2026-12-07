@@ -181,7 +181,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
 
     [HttpPost("join")]
     [EndpointSummary("Request enrollment with a class code")]
-    [EndpointDescription("A valid code creates one pending request per student and class. Repeating the request returns its current status, including denied or revoked.")]
+    [EndpointDescription("A valid code creates one pending request per student and class. A valid code reopens denied or revoked requests as pending. Pending or approved requests retain their status.")]
     [ProducesResponseType<EnrollmentStatus>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType(401)]
@@ -201,10 +201,18 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
             return ValidationProblem(ModelState);
         }
         var records = db.Set<Enrollment>().Where(e => e.StudentId == student.UserId && e.ClassId == classId);
+        var requestedAt = DateTimeOffset.UtcNow;
+        var reopened = await records.Where(e => e.Status == "denied" || e.Status == "revoked")
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "pending")
+                .SetProperty(e => e.RequestedAt, requestedAt)
+                .SetProperty(e => e.JoinedAt, (DateTimeOffset?)null)
+                .SetProperty(e => e.ApprovedById, (Guid?)null), ct);
+        if (reopened == 1) return Ok(new EnrollmentStatus("pending"));
+
         var existing = await records.Select(e => e.Status).SingleOrDefaultAsync(ct);
         if (existing is not null) return Ok(new EnrollmentStatus(existing));
         db.Add(new Enrollment { ClassId = classId.Value, StudentId = student.UserId,
-            RequestedAt = DateTimeOffset.UtcNow, Status = "pending" });
+            RequestedAt = requestedAt, Status = "pending" });
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {

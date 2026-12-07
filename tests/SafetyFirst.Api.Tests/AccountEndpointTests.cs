@@ -365,10 +365,25 @@ public sealed class AccountEndpointTests
             .Single(row => row.GetProperty("id").GetGuid() == offeringId).GetProperty("requests")[0].GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/classes/{classId}/enrollments/{pending}/deny", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/classes/{offeringId}/enrollments/{pending}/deny", null)).StatusCode);
+        var revokedClassRotation = await client.PostAsync($"/api/classes/{classId}/join-code?replace=true", null);
+        Assert.Equal(HttpStatusCode.OK, revokedClassRotation.StatusCode);
+        var currentClassCode = (await revokedClassRotation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("joinCode").GetString();
+        Assert.NotEqual(newCode, currentClassCode);
         subject = approvedStudent;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
         Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/classes?enrolledOnly=true")).EnumerateArray());
         Assert.Equal("revoked", (await client.GetFromJsonAsync<JsonElement>("/api/classes"))[0].GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes/join", new { code = newCode })).StatusCode);
+        var revokedRetry = await client.PostAsJsonAsync("/api/classes/join", new { code = currentClassCode });
+        Assert.Equal(HttpStatusCode.OK, revokedRetry.StatusCode);
+        Assert.Equal("pending", (await revokedRetry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/classes?enrolledOnly=true")).EnumerateArray());
+        subject = teacher;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
+        var reopenedClass = (await client.GetFromJsonAsync<JsonElement>("/api/classes")).EnumerateArray()
+            .Single(row => row.GetProperty("id").GetGuid() == classId);
+        Assert.Empty(reopenedClass.GetProperty("roster").EnumerateArray());
+        Assert.Single(reopenedClass.GetProperty("requests").EnumerateArray(), row => row.GetProperty("id").GetGuid() == request);
         subject = learnerInCampus;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
         var expiredJoin = await client.PostAsJsonAsync("/api/classes/join", new { code = rotatedCode });
@@ -383,7 +398,8 @@ public sealed class AccountEndpointTests
         subject = learnerInCampus;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(true));
         var retry = await client.PostAsJsonAsync("/api/classes/join", new { code = renewedCode });
-        Assert.Equal("denied", (await retry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal("pending", (await retry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
 
         await db.Set<SafetyFirst.Api.Features.Classes.Classroom>().Where(c => c.Id == offeringId)
             .ExecuteUpdateAsync(set => set.SetProperty(c => c.CourseId, (Guid?)null));

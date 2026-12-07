@@ -191,7 +191,7 @@ GET /api/courses/catalog?offset=0&limit=10 returns the teacher catalog page as i
 
 Organization managers can update a shared course with PATCH /api/courses/{courseId}. Send a non-blank title and an optional code. An empty or omitted code clears the existing code. The course and its linked class offerings retain their IDs, and the updated title appears in class lists. A duplicate code returns 409.
 
-Students submit a code with POST /api/classes/join. Codes are case-insensitive. Invalid, expired, or out-of-organization codes return 400 with an error on Code. Retrying a valid code returns the existing enrollment status. Denied and revoked enrollments stay in that state when retried.
+Students submit a code with POST /api/classes/join. Codes are case-insensitive. Invalid, expired, or out-of-organization codes return 400 with an error on Code. Retrying a valid code returns pending or approved for an existing active request or membership. A denied or revoked student can submit the current code to reopen the request as pending. The teacher must approve it before access is restored.
 
 GET /api/classes returns each student?s own enrollment statuses, or the owning teacher?s roster and pending requests. Add ?enrolledOnly=true for approved student enrollments only. Teachers can POST to /api/classes/{classId}/enrollments/{enrollmentId}/approve, /deny, or /revoke. Approve and deny act on pending requests. Revoke acts on approved enrollments. These operations return 204 on success, 403 for ineligible callers, 404 for inaccessible or missing records, and 409 if the enrollment no longer has the expected status. The same contracts are available in Scalar.
 
