@@ -1,3 +1,5 @@
+using SafetyFirst.Api.Features.Courses;
+
 namespace SafetyFirst.Api.Features.Classes;
 
 public sealed class Classroom
@@ -16,4 +18,16 @@ public sealed class Classroom
     public string? JoinCode { get; set; }
     public string? JoinCodeHash { get; set; }
     public DateTimeOffset? CodeExpiresAt { get; set; }
+}
+
+internal static class ClassroomQueries
+{
+    internal static DateOnly PhilippineToday() => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
+
+    internal static IQueryable<Classroom> Active(this IQueryable<Classroom> classrooms)
+    {
+        var today = PhilippineToday();
+        return classrooms.Where(c => c.CourseId != null && c.ArchivedAt == null
+            && (c.EndsOn == null || c.EndsOn >= today));
+    }
 }

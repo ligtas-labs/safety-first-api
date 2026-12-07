@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Data;
+using SafetyFirst.Api.Features.Courses;
 using SafetyFirst.Api.Features.Identity;
 using SafetyFirst.Api.Features.Organizations;
 
@@ -130,7 +131,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         if (course.UnpublishedAt is not null)
             return Problem(statusCode: 409, detail: "Publish the course before republishing this class.");
         var end = input.EndsOn ?? schedule.EndsOn;
-        if (end is { } date && (date < Today() || (schedule.StartsOn is { } startDate && date < startDate)))
+        if (end is { } date && (date < ClassroomQueries.PhilippineToday() || (schedule.StartsOn is { } startDate && date < startDate)))
             return BadRequest("Set an end date on or after today and the class start date.");
 
         var term = schedule.StartsOn is { } start && end is { } finish
@@ -273,23 +274,16 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
             : NotFound();
     }
 
-    private IQueryable<Classroom> ActiveClasses()
-    {
-        // A class remains active through its end date in Philippine time.
-        var today = Today();
-        return db.Set<Classroom>().Where(c => c.CourseId != null && c.ArchivedAt == null && (c.EndsOn == null || c.EndsOn >= today));
-    }
+    private IQueryable<Classroom> ActiveClasses() => db.Set<Classroom>().Active();
 
     private IQueryable<Classroom> ArchivedClasses()
     {
-        var today = Today();
+        var today = ClassroomQueries.PhilippineToday();
         return db.Set<Classroom>().Where(c => c.CourseId == null || c.ArchivedAt != null || c.EndsOn < today);
     }
 
     private static string FormatTerm(DateOnly start, DateOnly end) =>
         FormattableString.Invariant($"{start:yyyy-MM-dd} to {end:yyyy-MM-dd}");
-
-    private static DateOnly Today() => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
 
     private async Task<string> NewJoinCode(Guid organizationId, DateOnly? startsOn, CancellationToken ct)
     {

@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Organizations;
 
-namespace SafetyFirst.Api.Features.Classes;
+namespace SafetyFirst.Api.Features.Courses;
 
 [Table("courses")]
 [Index(nameof(OrganizationId), nameof(Code), IsUnique = true)]

@@ -4,9 +4,10 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Data;
+using SafetyFirst.Api.Features.Classes;
 using SafetyFirst.Api.Features.Organizations;
 
-namespace SafetyFirst.Api.Features.Classes;
+namespace SafetyFirst.Api.Features.Courses;
 
 [Authorize, ApiController, Route("api/courses")]
 public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
@@ -54,9 +55,8 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
                 || (c.Code != null && c.Code.ToLower().Contains(term)));
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
-        var activeClasses = db.Set<Classroom>().Where(c => c.OrganizationId == membership.OrganizationId
-            && c.TeacherId == membership.UserId && c.ArchivedAt == null && (c.EndsOn == null || c.EndsOn >= today));
+        var activeClasses = db.Set<Classroom>().Active().Where(c => c.OrganizationId == membership.OrganizationId
+            && c.TeacherId == membership.UserId);
         if (activity == "with-classes")
             courses = courses.Where(c => activeClasses.Any(classroom => classroom.CourseId == c.Id));
         else if (activity == "without-classes")
@@ -167,9 +167,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         if ((course.UnpublishedAt is null) == published) return NoContent();
 
         var now = DateTimeOffset.UtcNow;
-        var today = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(8)).DateTime);
-        if (!published && await db.Set<Classroom>().AnyAsync(c => c.CourseId == courseId && c.ArchivedAt == null
-            && (c.EndsOn == null || c.EndsOn >= today), ct))
+        if (!published && await db.Set<Classroom>().Active().AnyAsync(c => c.CourseId == courseId, ct))
             return Problem(statusCode: 409, detail: "Archive the active class offerings before unpublishing this course.");
 
         course.UnpublishedAt = published ? null : now;
