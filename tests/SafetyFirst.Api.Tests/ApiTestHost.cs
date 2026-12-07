@@ -1,0 +1,218 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+using SafetyFirst.Api.Data;
+using SafetyFirst.Api.Features.Organizations;
+using ScottBrady.IdentityModel.Tokens;
+using Xunit;
+
+namespace SafetyFirst.Api.Tests;
+
+internal sealed class ApiTestHost(
+    WebApplication app,
+    HttpClient client,
+    EdDsaSecurityKey signingKey,
+    string subject,
+    ApiTestHost.TestMailHandler delivery,
+    ApiTestHost.TestUserInfoHandler userInfo) : IAsyncDisposable
+{
+    public const string CollectionName = "PostgreSQL endpoints";
+    public const string Issuer = "https://auth.example.test";
+    public HttpClient Client { get; } = client;
+    public string Subject { get; } = subject;
+    public TestMailHandler Delivery { get; } = delivery;
+    public TestUserInfoHandler UserInfo { get; } = userInfo;
+    public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
+
+    public static async Task<ApiTestHost> StartAsync()
+    {
+        var port = ushort.Parse(Environment.GetEnvironmentVariable(LocalPostgresFactAttribute.PortVariable)!);
+        var connection = $"Host=127.0.0.1;Port={port};Database=safetyfirst_test;Username=safetyfirst_test;Password=safetyfirst_test";
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            ApplicationName = typeof(Program).Assembly.GetName().Name, EnvironmentName = "Testing"
+        });
+        builder.Configuration.Sources.Clear();
+        var subject = Guid.NewGuid().ToString();
+        var delivery = new TestMailHandler();
+        var userInfo = new TestUserInfoHandler(subject);
+        builder.Services.AddHttpClient("neon-userinfo")
+            .ConfigurePrimaryHttpMessageHandler(() => userInfo);
+        builder.Services.AddHttpClient("").ConfigurePrimaryHttpMessageHandler(() => delivery);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["AndroidOAuth:Resource"] = "https://api.example.test", ["AndroidOAuth:ClientId"] = "mobile-fixture",
+            ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = "school@example.test", ["WebOrigin"] = "https://web.example.test",
+            ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = Issuer + "/test/auth"
+        });
+        builder.WebHost.UseTestServer();
+        var signingKey = new EdDsaSecurityKey(EdDsa.Create("Ed25519")) { KeyId = "fixture" };
+        var metadata = new OpenIdConnectConfiguration { Issuer = Issuer };
+        metadata.SigningKeys.Add(signingKey);
+        builder.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+            options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata));
+        var app = Program.BuildApplication(builder);
+        try
+        {
+            await app.StartAsync();
+            await using var scope = app.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>().Database.MigrateAsync();
+            var client = app.GetTestClient();
+            client.BaseAddress = new Uri("https://localhost");
+            return new ApiTestHost(app, client, signingKey, subject, delivery, userInfo);
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
+    }
+
+    public string Token(string subject, bool verified = true, string audience = Issuer, string tokenIssuer = Issuer,
+        DateTime? expiry = null, string? email = null) => new JsonWebTokenHandler().CreateToken(
+        new SecurityTokenDescriptor { Issuer = tokenIssuer, Audience = audience,
+            NotBefore = DateTime.UtcNow.AddMinutes(-5), Expires = expiry ?? DateTime.UtcNow.AddMinutes(2),
+            Claims = new Dictionary<string, object> { ["sub"] = subject, ["emailVerified"] = verified,
+                ["email"] = email ?? subject + "@example.test" }, SigningCredentials = new SigningCredentials(signingKey, "EdDSA") });
+
+    public string MobileToken(string subject, string clientId) => new JsonWebTokenHandler().CreateToken(
+        new SecurityTokenDescriptor { Issuer = Issuer + "/test/auth", Audience = "https://api.example.test",
+            Expires = DateTime.UtcNow.AddMinutes(2), Claims = new Dictionary<string, object>
+            { ["sub"] = subject, ["client_id"] = clientId }, SigningCredentials = new SigningCredentials(signingKey, "EdDSA") });
+
+    public void SignIn(string subject) => Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(subject));
+
+    public async Task<string> AddTeacherAsync(string name = "Teacher")
+    {
+        var subject = Guid.NewGuid().ToString();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+        db.Add(new SafetyFirst.Api.Features.Identity.UserAccount { Email = subject + "@example.test",
+            DisplayName = name, Role = "teacher", NeonAuthSubject = subject });
+        await db.SaveChangesAsync();
+        return subject;
+    }
+
+    public async Task<Guid> AddOrganizationAsync()
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+        var organization = new Organization { Name = "Test school", Description = "Synthetic" };
+        db.Add(organization);
+        await db.SaveChangesAsync();
+        return organization.Id;
+    }
+
+    public async Task<(string Subject, Guid OrganizationId)> AddManagerAsync()
+    {
+        var manager = await AddTeacherAsync();
+        SignIn(manager);
+        var created = await Client.PostAsJsonAsync("/api/organization", new { name = "Campus", description = "Lab" });
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        return (manager, (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+    }
+
+    public async Task<string> AddStudentAsync(Guid organizationId, string name)
+    {
+        var student = Guid.NewGuid().ToString();
+        SignIn(student);
+        var response = await Client.PostAsJsonAsync("/api/account/student", new { organizationId, displayName = name });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return student;
+    }
+
+    public async Task<string> InviteTeacherAsync(string manager)
+    {
+        var invited = await AddTeacherAsync("Invited teacher");
+        SignIn(manager);
+        var invite = await Client.PostAsJsonAsync("/api/organization/invitations", new { email = invited + "@example.test" });
+        Assert.Equal(HttpStatusCode.Accepted, invite.StatusCode);
+        SignIn(invited);
+        var accept = await Client.PostAsJsonAsync("/api/organization/invitations/accept", new { token = Delivery.Code });
+        Assert.Equal(HttpStatusCode.NoContent, accept.StatusCode);
+        SignIn(manager);
+        return invited;
+    }
+
+    public async Task<Guid> AddCourseAsync(string title)
+    {
+        var response = await Client.PostAsJsonAsync("/api/courses", new { title });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    public async Task<JsonElement> AddClassAsync(Guid courseId, DateOnly startsOn, DateOnly endsOn, string? stubCode = null)
+    {
+        var response = await Client.PostAsJsonAsync("/api/classes", new { courseId, startsOn, endsOn, stubCode });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    public async Task<JsonElement> GetClassAsync(Guid classId)
+    {
+        var classes = await Client.GetFromJsonAsync<JsonElement>("/api/classes");
+        return Assert.Single(classes.EnumerateArray(), row => row.GetProperty("id").GetGuid() == classId);
+    }
+
+    public async Task<Guid> ApproveEnrollmentAsync(string teacher, string student, JsonElement classroom)
+    {
+        SignIn(student);
+        var joined = await Client.PostAsJsonAsync("/api/classes/join", new { code = classroom.GetProperty("joinCode").GetString() });
+        Assert.Equal(HttpStatusCode.OK, joined.StatusCode);
+        SignIn(teacher);
+        var classId = classroom.GetProperty("id").GetGuid();
+        var roster = await GetClassAsync(classId);
+        var request = Assert.Single(roster.GetProperty("requests").EnumerateArray()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await Client.PostAsync($"/api/classes/{classId}/enrollments/{request}/approve", null)).StatusCode);
+        return request;
+    }
+
+    public AsyncServiceScope CreateScope() => app.Services.CreateAsyncScope();
+
+    public async ValueTask DisposeAsync()
+    {
+        Client.Dispose();
+        await app.DisposeAsync();
+    }
+
+    internal sealed class TestUserInfoHandler(string subject) : HttpMessageHandler
+    {
+        public bool Available { get; set; } = true;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("https://auth.example.test/test/auth/oauth2/userinfo", request.RequestUri!.ToString());
+            if (!Available)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+                Content = JsonContent.Create(new { sub = subject, email = subject + "@example.test", email_verified = true })
+            });
+        }
+    }
+    internal sealed class TestMailHandler : HttpMessageHandler
+    {
+        public string? Code { get; private set; }
+        public string? Recipient { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("https://api.resend.com/emails", request.RequestUri!.ToString());
+            Assert.Equal("fixture", request.Headers.Authorization!.Parameter);
+            var message = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            Recipient = message.GetProperty("to")[0].GetString();
+            Code = message.GetProperty("text").GetString()!.Split("#token=")[1];
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+}
