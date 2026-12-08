@@ -28,7 +28,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         if (member is null) return Forbid();
         var classes = (archived ? ArchivedClasses() : ActiveClasses()).Where(c => c.OrganizationId == member.OrganizationId);
         if (member.User.Role == "teacher")
-            return Ok(await classes.Where(c => c.TeacherId == member.UserId).Select(c => new ClassEnrollmentView(c.Id, c.Course == null ? c.Name : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, member.User.DisplayName, null, archived ? null : c.JoinCode, archived ? null : c.CodeExpiresAt, (from e in db.Set<Enrollment>() join m in db.Memberships on e.StudentId equals m.UserId
+            return Ok(await classes.Where(c => c.TeacherId == member.UserId).Select(c => new ClassEnrollmentView(c.Id, c.Course == null ? c.LegacyName ?? "Archived class" : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, member.User.DisplayName, null, archived ? null : c.JoinCode, archived ? null : c.CodeExpiresAt, (from e in db.Set<Enrollment>() join m in db.Memberships on e.StudentId equals m.UserId
                     where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && !archived && e.Status == "pending"
                     orderby m.User.DisplayName, e.Id
                     select new EnrollmentPerson(e.Id, m.User.DisplayName)).ToList(),
@@ -39,7 +39,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         return Ok(await (from c in classes join e in db.Set<Enrollment>() on c.Id equals e.ClassId
             join teacher in db.Set<UserAccount>() on c.TeacherId equals teacher.Id
             where e.StudentId == member.UserId && (!(archived || enrolledOnly) || e.Status == "approved")
-            select new ClassEnrollmentView(c.Id, c.Course == null ? c.Name : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, teacher.DisplayName, e.Status, null, null, null, null)).ToListAsync(ct));
+            select new ClassEnrollmentView(c.Id, c.Course == null ? c.LegacyName ?? "Archived class" : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, teacher.DisplayName, e.Status, null, null, null, null)).ToListAsync(ct));
     }
 
     [HttpPost]
@@ -48,6 +48,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(415)]
+    [ProducesResponseType<ProblemDetails>(409)]
     public async Task<IActionResult> Create(CreateClass input, CancellationToken ct)
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
@@ -64,9 +65,13 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         if (course is null || course.UnpublishedAt is not null) return BadRequest("Select a published course from your organization.");
         var code = await NewJoinCode(teacher.OrganizationId, input.StartsOn, ct);
         var classroom = new Classroom { TeacherId = teacher.UserId, OrganizationId = teacher.OrganizationId,
-            Name = course.Title, CourseId = course.Id, StubCode = NormalizeStub(input.StubCode), Term = FormatTerm(start, end), StartsOn = input.StartsOn, EndsOn = input.EndsOn, JoinCodeHash = Digest(code), JoinCode = code };
+            CourseId = course.Id, StubCode = NormalizeStub(input.StubCode), Term = FormatTerm(start, end), StartsOn = input.StartsOn, EndsOn = input.EndsOn, JoinCodeHash = Digest(code), JoinCode = code };
         db.Add(classroom);
-        await db.SaveChangesAsync(ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException postgres && IsDuplicateStub(postgres))
+        {
+            return DuplicateStub();
+        }
         await transaction.CommitAsync(ct);
         return Ok(new { classroom.Id, joinCode = code, classroom.CodeExpiresAt });
     }
@@ -77,6 +82,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
+    [ProducesResponseType<ProblemDetails>(409)]
     public async Task<IActionResult> Update(Guid classId, UpdateClass input, CancellationToken ct)
     {
         var classes = await OwnedActiveClass(classId, ct);
@@ -84,12 +90,19 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
 
         var stubCode = NormalizeStub(input.StubCode);
         var term = input.StartsOn is { } start && input.EndsOn is { } end ? FormatTerm(start, end) : null;
-        var changed = await classes.ExecuteUpdateAsync(set => set
-            .SetProperty(c => c.StubCode, c => input.StubCode == null ? c.StubCode : stubCode)
-            .SetProperty(c => c.Term, c => term ?? c.Term)
-            .SetProperty(c => c.StartsOn, c => input.StartsOn ?? c.StartsOn)
-            .SetProperty(c => c.EndsOn, c => input.EndsOn ?? c.EndsOn), ct);
-        return changed == 1 ? NoContent() : NotFound();
+        try
+        {
+            var changed = await classes.ExecuteUpdateAsync(set => set
+                .SetProperty(c => c.StubCode, c => input.StubCode == null ? c.StubCode : stubCode)
+                .SetProperty(c => c.Term, c => term ?? c.Term)
+                .SetProperty(c => c.StartsOn, c => input.StartsOn ?? c.StartsOn)
+                .SetProperty(c => c.EndsOn, c => input.EndsOn ?? c.EndsOn), ct);
+            return changed == 1 ? NoContent() : NotFound();
+        }
+        catch (PostgresException ex) when (IsDuplicateStub(ex))
+        {
+            return DuplicateStub();
+        }
     }
 
     [HttpPost("{classId:guid}/archive")]
@@ -307,7 +320,14 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         return FormattableString.Invariant($"{prefix}-{year:D4}-{suffix}");
     }
 
-    private static string? NormalizeStub(string? code) => string.IsNullOrWhiteSpace(code) ? null : code.Trim();
+    private IActionResult DuplicateStub() =>
+        Problem(statusCode: 409, detail: "This course already has a class with that stub code.");
+
+    private static bool IsDuplicateStub(PostgresException error) =>
+        error.SqlState == PostgresErrorCodes.UniqueViolation && error.ConstraintName == ClassroomQueries.StubCodeIndex;
+
+    private static string? NormalizeStub(string? code) =>
+        string.IsNullOrWhiteSpace(code) ? null : code.Trim().ToUpperInvariant();
 
     private static string Digest(string code) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
 }

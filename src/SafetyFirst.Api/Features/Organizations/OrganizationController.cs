@@ -63,8 +63,8 @@ public sealed class OrganizationController(SafetyFirstDbContext db) : Controller
         var classes = await (from classroom in db.Set<Classroom>()
             join teacher in db.Set<UserAccount>() on classroom.TeacherId equals teacher.Id
             where classroom.OrganizationId == manager.OrganizationId
-            orderby classroom.Course == null ? classroom.Name : classroom.Course.Title
-            select new { classroom.Id, Name = classroom.Course == null ? classroom.Name : classroom.Course.Title, classroom.TeacherId, teacherName = teacher.DisplayName,
+            orderby classroom.Course == null ? classroom.LegacyName ?? "Archived class" : classroom.Course.Title
+            select new { classroom.Id, Name = classroom.Course == null ? classroom.LegacyName ?? "Archived class" : classroom.Course.Title, classroom.TeacherId, teacherName = teacher.DisplayName,
                 roster = (from enrollment in db.Set<Enrollment>()
                     join member in db.Memberships on enrollment.StudentId equals member.UserId
                     where enrollment.ClassId == classroom.Id && enrollment.Status == "approved"

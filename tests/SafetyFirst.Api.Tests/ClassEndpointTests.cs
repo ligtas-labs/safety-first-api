@@ -82,6 +82,23 @@ public sealed class ClassEndpointTests
             new { endsOn = today.AddDays(30) })).StatusCode);
         Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/classes?archived=true")).GetArrayLength());
 
+        var anotherClass = await fixture.AddClassAsync(initialCourseId, today, today.AddDays(7));
+        var anotherId = anotherClass.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PatchAsJsonAsync($"/api/classes/{anotherId}",
+            new { stubCode = " 750 " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(classPath,
+            new { stubCode = " section-a " })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/classes",
+            new { courseId = initialCourseId, startsOn = today, endsOn = today.AddDays(7), stubCode = "SECTION-A" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync($"/api/courses/{initialCourseId}",
+            new { title = "Renamed course" })).StatusCode);
+        var renamedClasses = (await client.GetFromJsonAsync<JsonElement>("/api/classes")).EnumerateArray().ToArray();
+        var renamed = Assert.Single(renamedClasses, row => row.GetProperty("id").GetGuid() == classId);
+        Assert.Equal("Renamed course", renamed.GetProperty("name").GetString());
+        Assert.Equal("SECTION-A", renamed.GetProperty("stubCode").GetString());
+        var unchanged = Assert.Single(renamedClasses, row => row.GetProperty("id").GetGuid() == anotherId);
+        Assert.Null(unchanged.GetProperty("stubCode").GetString());
+
         var legacy = await fixture.AddClassAsync(initialCourseId, today, today.AddDays(7));
         var legacyId = legacy.GetProperty("id").GetGuid();
         var legacyCode = legacy.GetProperty("joinCode").GetString();

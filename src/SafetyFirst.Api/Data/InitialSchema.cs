@@ -56,10 +56,11 @@ internal static class InitialSchema
         entity.HasOne<Features.Organizations.Organization>().WithMany()
             .HasForeignKey(row => row.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         entity.Property(row => row.TeacherId).HasColumnName("teacher_id");
-        entity.Property(row => row.Name).HasColumnName("name");
+        entity.Property(row => row.LegacyName).HasColumnName("legacy_name");
         entity.Property(row => row.Term).HasColumnName("term");
         entity.Property(row => row.CourseId).HasColumnName("course_id");
         entity.Property(row => row.StubCode).HasColumnName("stub_code").HasMaxLength(40);
+        entity.HasIndex(row => new { row.CourseId, row.StubCode }).IsUnique().HasDatabaseName(ClassroomQueries.StubCodeIndex);
         entity.HasOne(row => row.Course).WithMany()
             .HasForeignKey(row => new { row.CourseId, row.OrganizationId })
             .HasPrincipalKey(course => new { course.Id, course.OrganizationId })

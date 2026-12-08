@@ -10,7 +10,7 @@ public sealed class Classroom
     public Course? Course { get; set; }
     public string? StubCode { get; set; }
     public Guid TeacherId { get; set; }
-    public required string Name { get; set; }
+    public string? LegacyName { get; set; }
     public required string Term { get; set; }
     public DateOnly? StartsOn { get; set; }
     public DateOnly? EndsOn { get; set; }
@@ -22,6 +22,8 @@ public sealed class Classroom
 
 internal static class ClassroomQueries
 {
+    internal const string StubCodeIndex = "IX_classes_course_id_stub_code";
+
     internal static DateOnly PhilippineToday() => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
 
     internal static IQueryable<Classroom> Active(this IQueryable<Classroom> classrooms)
