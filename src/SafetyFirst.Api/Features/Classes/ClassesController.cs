@@ -20,7 +20,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType<ClassEnrollmentView[]>(200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
-    [EndpointSummary("List the caller?s classes and enrollment statuses")]
+    [EndpointSummary("List the caller's classes and enrollment statuses")]
     [EndpointDescription("Teachers receive their own roster and pending requests. Students receive only their own status. Set enrolledOnly=true to list approved student memberships only.")]
     public async Task<IActionResult> Mine([FromQuery] bool archived, [FromQuery] bool enrolledOnly, CancellationToken ct)
     {

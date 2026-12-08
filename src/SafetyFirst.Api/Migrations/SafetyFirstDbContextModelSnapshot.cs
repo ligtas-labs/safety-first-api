@@ -374,7 +374,7 @@ namespace SafetyFirst.Api.Migrations
                     b.ToTable("classes", (string)null);
                 });
 
-            modelBuilder.Entity("SafetyFirst.Api.Features.Classes.Course", b =>
+            modelBuilder.Entity("SafetyFirst.Api.Features.Courses.Course", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -926,7 +926,7 @@ namespace SafetyFirst.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("SafetyFirst.Api.Features.Classes.Course", "Course")
+                    b.HasOne("SafetyFirst.Api.Features.Courses.Course", "Course")
                         .WithMany()
                         .HasForeignKey("CourseId", "OrganizationId")
                         .HasPrincipalKey("Id", "OrganizationId")
@@ -935,7 +935,7 @@ namespace SafetyFirst.Api.Migrations
                     b.Navigation("Course");
                 });
 
-            modelBuilder.Entity("SafetyFirst.Api.Features.Classes.Course", b =>
+            modelBuilder.Entity("SafetyFirst.Api.Features.Courses.Course", b =>
                 {
                     b.HasOne("SafetyFirst.Api.Features.Organizations.Organization", "Organization")
                         .WithMany()
