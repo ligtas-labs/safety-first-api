@@ -1,0 +1,114 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Xunit;
+
+namespace SafetyFirst.Api.Tests;
+
+[Collection(ApiTestHost.CollectionName)]
+public sealed class CourseEndpointTests
+{
+    [LocalPostgresFact]
+    public async Task Course_creation_editing_and_catalog_filters_use_organization_and_teacher_scope()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var client = fixture.Client;
+        var (teacher, organizationId) = await fixture.AddManagerAsync();
+        var today = ApiTestHost.Today;
+        var initialCourseId = await fixture.AddCourseAsync("Class A");
+        await fixture.AddClassAsync(initialCourseId, today, today.AddDays(7));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/courses", new { title = "   " })).StatusCode);
+        var courseResponse = await client.PostAsJsonAsync("/api/courses", new { title = "Occupational Safety and Health", code = "engg 1030" });
+        Assert.Equal(HttpStatusCode.OK, courseResponse.StatusCode);
+        var courseId = (await courseResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/courses",
+            new { title = "Duplicate", code = " ENGG 1030 " })).StatusCode);
+        var coursePath = $"/api/courses/{courseId}";
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync(coursePath, new { title = "   " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync($"/api/courses/{Guid.NewGuid()}",
+            new { title = "Missing" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PatchAsJsonAsync($"/api/courses/{initialCourseId}",
+            new { title = "Duplicate", code = " engg 1030 " })).StatusCode);
+        var firstOfferingResult = await fixture.AddClassAsync(courseId, today, today.AddDays(30), "749");
+        await fixture.AddClassAsync(courseId, today, today.AddDays(30), "750");
+        var offeringId = firstOfferingResult.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(coursePath,
+            new { title = " Construction Safety ", code = " engg 1030 " })).StatusCode);
+        var firstPage = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?offset=0&limit=1");
+        var secondPage = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?offset=1&limit=1");
+        Assert.Equal(2, firstPage.GetProperty("total").GetInt32());
+        Assert.Equal(initialCourseId, Assert.Single(firstPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var pagedCourse = Assert.Single(secondPage.GetProperty("items").EnumerateArray());
+        Assert.Equal(courseId, pagedCourse.GetProperty("id").GetGuid());
+        Assert.Equal(2, pagedCourse.GetProperty("activeClassCount").GetInt32());
+        var filteredPage = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?search=engg&activity=with-classes");
+        Assert.Equal(1, filteredPage.GetProperty("total").GetInt32());
+        Assert.Equal(courseId, Assert.Single(filteredPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var noActiveClasses = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?activity=without-classes");
+        Assert.Equal(0, noActiveClasses.GetProperty("total").GetInt32());
+        var sortedPage = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?sort=title&direction=desc&limit=1");
+        Assert.Equal(courseId, Assert.Single(sortedPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/courses/catalog?sort=unknown")).StatusCode);
+        var pastEnd = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?offset=20&limit=1");
+        Assert.Empty(pastEnd.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/courses/catalog?offset=-1")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/courses/catalog?limit=51")).StatusCode);
+        await fixture.AddStudentAsync(organizationId, "Learner");
+        var code = firstOfferingResult.GetProperty("joinCode").GetString();
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/classes/join", new { code })).StatusCode);
+        var joined = await client.GetFromJsonAsync<JsonElement>("/api/classes");
+        var offering = Assert.Single(joined.EnumerateArray(), row => row.GetProperty("id").GetGuid() == offeringId);
+        Assert.Equal("ENGG 1030", offering.GetProperty("courseCode").GetString());
+        Assert.Equal("749", offering.GetProperty("stubCode").GetString());
+        Assert.Equal("Construction Safety", offering.GetProperty("name").GetString());
+
+        var invitedSubject = await fixture.InviteTeacherAsync(teacher);
+        fixture.SignIn(invitedSubject);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PatchAsJsonAsync(coursePath,
+            new { title = "Cannot edit shared catalog" })).StatusCode);
+
+        await fixture.AddStudentAsync(organizationId, "New learner");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/courses")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/courses/catalog")).StatusCode);
+    }
+
+    [LocalPostgresFact]
+    public async Task Publishing_preserves_class_history_and_requires_manager_access()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var client = fixture.Client;
+        var (manager, _) = await fixture.AddManagerAsync();
+        var today = ApiTestHost.Today;
+        var activeCourse = await fixture.AddCourseAsync("Course with active offerings");
+        await fixture.AddClassAsync(activeCourse, today, today.AddDays(7));
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/courses/{activeCourse}/unpublish", null)).StatusCode);
+        var publicationCourse = await client.PostAsJsonAsync("/api/courses", new { title = "Course publication fixture" });
+        var publicationId = (await publicationCourse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var publicationPath = $"/api/courses/{publicationId}";
+        var historicalClass = await client.PostAsJsonAsync("/api/classes",
+            new { courseId = publicationId, startsOn = today.AddDays(-7), endsOn = today.AddDays(-1) });
+        Assert.Equal(HttpStatusCode.OK, historicalClass.StatusCode);
+        var historicalClassId = (await historicalClass.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(publicationPath + "/unpublish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(publicationPath + "/unpublish", null)).StatusCode);
+        Assert.DoesNotContain((await client.GetFromJsonAsync<JsonElement>("/api/courses")).EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == publicationId);
+        var unpublished = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?unpublished=true");
+        Assert.Equal(publicationId, Assert.Single(unpublished.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes",
+            new { courseId = publicationId, startsOn = today, endsOn = today })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/classes/{historicalClassId}/republish",
+            new { endsOn = today })).StatusCode);
+        Assert.Contains((await client.GetFromJsonAsync<JsonElement>("/api/classes?archived=true")).EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == historicalClassId && row.GetProperty("courseId").GetGuid() == publicationId);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(publicationPath + "/publish", null)).StatusCode);
+        Assert.Contains((await client.GetFromJsonAsync<JsonElement>("/api/courses")).EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == publicationId);
+        var invited = await fixture.InviteTeacherAsync(manager);
+        fixture.SignIn(invited);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(publicationPath + "/unpublish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(publicationPath + "/publish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/courses/catalog?unpublished=true")).StatusCode);
+    }
+}

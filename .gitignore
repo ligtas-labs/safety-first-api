@@ -5,6 +5,9 @@
 
 # dotenv files
 .env
+.env.local
+.env.production
+.neon
 
 # User-specific files
 *.rsuser
