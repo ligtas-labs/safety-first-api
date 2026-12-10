@@ -55,6 +55,7 @@ internal sealed class ApiTestHost(
         {
             ["AndroidOAuth:Resource"] = "https://api.example.test", ["AndroidOAuth:ClientId"] = "mobile-fixture",
             ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = "school@example.test", ["WebOrigin"] = "https://web.example.test",
+            ["PlatformAdministration:SuperadminSubjects:0"] = subject,
             ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = Issuer + "/test/auth"
         });
         builder.WebHost.UseTestServer();
@@ -118,10 +119,17 @@ internal sealed class ApiTestHost(
     public async Task<(string Subject, Guid OrganizationId)> AddManagerAsync()
     {
         var manager = await AddTeacherAsync();
-        SignIn(manager);
+        SignIn(Subject);
         var created = await Client.PostAsJsonAsync("/api/organization", new { name = "Campus", description = "Lab" });
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
-        return (manager, (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        var organizationId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+        var user = await db.Set<SafetyFirst.Api.Features.Identity.UserAccount>().SingleAsync(u => u.NeonAuthSubject == manager);
+        db.Memberships.Add(new OrganizationMembership { UserId = user.Id, OrganizationId = organizationId, IsManager = true });
+        await db.SaveChangesAsync();
+        SignIn(manager);
+        return (manager, organizationId);
     }
 
     public async Task<string> AddStudentAsync(Guid organizationId, string name)

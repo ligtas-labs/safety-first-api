@@ -9,6 +9,16 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
+    public async Task School_registration_requires_platform_authority()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        fixture.SignIn(await fixture.AddTeacherAsync("Unaffiliated teacher"));
+        var response = await fixture.Client.PostAsJsonAsync("/api/organization",
+            new { name = "Synthetic school", description = "Synthetic fixture" });
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [LocalPostgresFact]
     public async Task Directory_and_invitations_enforce_manager_access()
     {
         await using var fixture = await ApiTestHost.StartAsync();

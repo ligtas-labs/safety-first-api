@@ -10,10 +10,24 @@ using SafetyFirst.Api.Features.Identity;
 namespace SafetyFirst.Api.Features.Organizations;
 
 [ApiController, Authorize, Route("api/organization")]
-public sealed class OrganizationController(SafetyFirstDbContext db) : ControllerBase
+public sealed class OrganizationController(SafetyFirstDbContext db, IConfiguration config) : ControllerBase
 {
     private IQueryable<OrganizationMembership> Managers => db.CallerMembership(User)
         .Where(m => m.IsManager && m.User.Role == "teacher");
+
+    private bool IsSuperadmin =>
+        User.FindFirst("sub")?.Value is { Length: > 0 } subject
+        && bool.TryParse(User.FindFirst("emailVerified")?.Value, out var verified) && verified
+        && config.GetSection("PlatformAdministration:SuperadminSubjects").GetChildren()
+            .Any(entry => string.Equals(entry.Value, subject, StringComparison.Ordinal));
+
+    [HttpGet]
+    public async Task<IActionResult> List(CancellationToken ct)
+    {
+        if (!IsSuperadmin) return Forbid();
+        return Ok(await db.Organizations.OrderBy(o => o.Name).ThenBy(o => o.Id)
+            .Select(o => new { o.Id, o.Name, o.Description }).ToListAsync(ct));
+    }
 
     [HttpPost]
     [ProducesResponseType(200)]
@@ -24,11 +38,9 @@ public sealed class OrganizationController(SafetyFirstDbContext db) : Controller
     [ProducesResponseType(415)]
     public async Task<IActionResult> Create(OrganizationDetails input, CancellationToken ct)
     {
-        var teacher = await db.ActiveCaller(User).SingleOrDefaultAsync(u => u.Role == "teacher", ct);
-        if (teacher is null) return Forbid();
-        if (await db.Memberships.AnyAsync(m => m.UserId == teacher.Id, ct)) return Conflict();
+        if (!IsSuperadmin) return Forbid();
         var org = new Organization { Name = input.Name.Trim(), Description = input.Description.Trim(), JoinCodePrefix = string.IsNullOrWhiteSpace(input.JoinCodePrefix) ? null : input.JoinCodePrefix.ToUpperInvariant() };
-        db.Memberships.Add(new OrganizationMembership { UserId = teacher.Id, Organization = org, IsManager = true });
+        db.Organizations.Add(org);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         { return Conflict(); }
