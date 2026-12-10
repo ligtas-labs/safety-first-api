@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Data;
@@ -15,6 +16,8 @@ namespace SafetyFirst.Api.Features.Organizations;
 public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfiguration config, IHttpClientFactory http) : ControllerBase
 {
     [HttpPost]
+    [EnableRateLimiting(ApiRateLimiting.TeacherInvitationPolicy)]
+    [ProducesResponseType<ProblemDetails>(429)]
     [ProducesResponseType(202)]
     [ProducesResponseType(400)]
     [ProducesResponseType(401)]

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Data;
@@ -194,6 +195,8 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     }
 
     [HttpPost("join")]
+    [EnableRateLimiting(ApiRateLimiting.ClassJoinPolicy)]
+    [ProducesResponseType<ProblemDetails>(429)]
     [EndpointSummary("Request enrollment with a class code")]
     [EndpointDescription("A valid code creates one pending request per student and class. A valid code reopens denied or revoked requests as pending. Pending or approved requests retain their status.")]
     [ProducesResponseType<EnrollmentStatus>(200)]
