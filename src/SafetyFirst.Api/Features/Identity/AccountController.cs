@@ -10,7 +10,7 @@ using SafetyFirst.Api.Features.Organizations;
 namespace SafetyFirst.Api.Features.Identity;
 
 [Authorize, ApiController, Route("api/account")]
-public sealed class AccountController(SafetyFirstDbContext db) : ControllerBase
+public sealed class AccountController(SafetyFirstDbContext db, IConfiguration config) : ControllerBase
 {
     private string? Subject => User.FindFirst("sub")?.Value;
     private bool Verified => !string.IsNullOrWhiteSpace(Subject)
@@ -24,6 +24,7 @@ public sealed class AccountController(SafetyFirstDbContext db) : ControllerBase
     public async Task<IActionResult> Current(CancellationToken ct)
     {
         if (!Verified) return Forbid();
+        if (User.IsSuperadmin(config)) return Ok(new { status = "platformAdmin" });
         var user = await Caller.SingleOrDefaultAsync(ct);
         if (user is null) return Ok(new { status = "needsOnboarding" });
         if (user.DisabledAt.HasValue) return Forbid();

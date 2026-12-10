@@ -55,7 +55,7 @@ internal sealed class ApiTestHost(
         {
             ["AndroidOAuth:Resource"] = "https://api.example.test", ["AndroidOAuth:ClientId"] = "mobile-fixture",
             ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = "school@example.test", ["WebOrigin"] = "https://web.example.test",
-            ["PlatformAdministration:SuperadminSubjects:0"] = subject,
+            ["PlatformAdministration:SuperadminSubjects:0"] = "platform-admin-fixture",
             ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = Issuer + "/test/auth"
         });
         builder.WebHost.UseTestServer();
@@ -119,7 +119,7 @@ internal sealed class ApiTestHost(
     public async Task<(string Subject, Guid OrganizationId)> AddManagerAsync()
     {
         var manager = await AddTeacherAsync();
-        SignIn(Subject);
+        SignIn("platform-admin-fixture");
         var created = await Client.PostAsJsonAsync("/api/organization", new { name = "Campus", description = "Lab" });
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
         var organizationId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();

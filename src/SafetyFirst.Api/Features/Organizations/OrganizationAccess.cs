@@ -7,6 +7,12 @@ namespace SafetyFirst.Api.Features.Organizations;
 
 internal static class OrganizationAccess
 {
+    public static bool IsSuperadmin(this ClaimsPrincipal principal, IConfiguration config) =>
+        principal.FindFirst("sub")?.Value is { Length: > 0 } subject
+        && bool.TryParse(principal.FindFirst("emailVerified")?.Value, out var verified) && verified
+        && config.GetSection("PlatformAdministration:SuperadminSubjects").GetChildren()
+            .Any(entry => string.Equals(entry.Value, subject, StringComparison.Ordinal));
+
     public static IQueryable<UserAccount> ActiveCaller(this SafetyFirstDbContext db, ClaimsPrincipal principal)
     {
         var subject = principal.FindFirst("sub")?.Value;
