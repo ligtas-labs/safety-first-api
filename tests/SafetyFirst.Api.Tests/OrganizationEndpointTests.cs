@@ -85,11 +85,19 @@ public sealed class OrganizationEndpointTests
         var path = $"/api/organization/{school}/manager-invitations";
         fixture.SignIn(await fixture.AddTeacherAsync());
         Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.PostAsJsonAsync(path, address)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync("/api/organization/manager-invitations")).StatusCode);
         fixture.SignIn("platform-admin-fixture");
         Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(path, address)).StatusCode);
         var oldToken = fixture.Delivery.Code;
         Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(path, address)).StatusCode);
         var replacement = fixture.Delivery.Code;
+        var page = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/manager-invitations?limit=50");
+        var matches = page.GetProperty("items").EnumerateArray()
+            .Where(i => i.GetProperty("organizationId").GetGuid() == school).ToArray();
+        Assert.Equal(2, matches.Length);
+        Assert.All(matches, i => Assert.Equal("Test school", i.GetProperty("organizationName").GetString()));
+        Assert.Contains(matches, i => i.GetProperty("status").GetString() == "pending");
+        Assert.Contains(matches, i => i.GetProperty("status").GetString() == "revoked");
         fixture.SignIn(invitee);
         Assert.Equal(HttpStatusCode.BadRequest, (await fixture.Client.PostAsJsonAsync(
             "/api/organization/invitations/accept", new { token = oldToken })).StatusCode);

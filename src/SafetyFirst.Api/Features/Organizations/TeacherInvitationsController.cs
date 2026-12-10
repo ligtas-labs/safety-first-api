@@ -42,6 +42,28 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         return await Send(id, school.Name, input.Email, true, ct);
     }
 
+    [HttpGet("~/api/organization/manager-invitations")]
+    public async Task<IActionResult> Catalog(CancellationToken ct,
+        [FromQuery, Range(0, int.MaxValue)] int offset = 0,
+        [FromQuery, Range(1, 50)] int limit = 10)
+    {
+        if (!User.IsSuperadmin(config)) return Forbid();
+        var now = DateTimeOffset.UtcNow;
+        var invitations = db.TeacherInvitations.Where(i => i.IsManager);
+        var total = await invitations.CountAsync(ct);
+        var items = await invitations.OrderByDescending(i => i.ExpiresAt).ThenBy(i => i.Id)
+            .Skip(offset).Take(limit).Select(i => new
+            {
+                i.Id, i.Email, i.ExpiresAt, i.OrganizationId,
+                organizationName = i.Organization.Name,
+                organizationDisabled = i.Organization.DisabledAt != null,
+                deliveryFailed = i.DeliveryFailedAt != null,
+                status = i.AcceptedAt != null ? "accepted" : i.RevokedAt != null ? "revoked"
+                    : i.ExpiresAt <= now ? "expired" : "pending"
+            }).ToListAsync(ct);
+        return Ok(new { items, total, offset, limit });
+    }
+
     [HttpGet("~/api/organization/{id:guid}/manager-invitations")]
     public async Task<IActionResult> ListManagers(Guid id, CancellationToken ct)
     {
