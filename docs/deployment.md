@@ -46,3 +46,22 @@ The VPS serializes web and API updates with the same lock. A failed readiness
 check restores the previously recorded image pair. To pause automation,
 remove the enable variable from both repositories. To roll back to a known
 good pair, run the same two-image command on the development VPS.
+
+## API rate limits
+
+Each API process enforces the following sliding-window quotas per signed-in
+account. The class join and invitation quotas also count toward the general
+quota. Requests beyond a quota receive HTTP 429 with a Problem Details body
+and a `Retry-After` header in seconds.
+
+| Scope | Requests per minute | Compose `.env` override |
+| --- | ---: | --- |
+| API calls | 120 | `API_REQUESTS_PER_MINUTE` |
+| Class join attempts | 10 | `API_CLASS_JOINS_PER_MINUTE` |
+| Teacher invitation sends | 5 | `API_TEACHER_INVITATIONS_PER_MINUTE` |
+
+Install the updated Compose file to use these optional overrides, then
+recreate the API container with the release workflow. The image uses the
+defaults without overrides. Counters reset on restart, and each replica
+keeps its own counters. Readiness and API documentation are outside these
+quotas. Authentication happens before quota enforcement.

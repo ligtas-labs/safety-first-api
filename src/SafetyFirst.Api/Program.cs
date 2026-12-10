@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SafetyFirst.Api;
 using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Health;
 using SafetyFirst.Api.Features.Identity;
@@ -38,17 +39,34 @@ public partial class Program
         if (!string.IsNullOrWhiteSpace(webOrigin))
         {
             builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-                policy.WithOrigins(webOrigin).AllowAnyHeader().WithMethods("GET", "POST", "PATCH")));
+                policy.WithOrigins(webOrigin).AllowAnyHeader().WithMethods("GET", "POST", "PATCH")
+                    .WithExposedHeaders("Retry-After")));
         }
         builder.Services.AddNeonAuthentication(builder.Configuration);
+        builder.Services.AddApiRateLimiting(builder.Configuration);
         builder.Services.AddHttpClient();
         builder.Services.AddControllers();
-        builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
+        builder.Services.AddOpenApi(options =>
         {
-            // Resolve operations against the document's origin, including behind TLS termination.
-            document.Servers = [new() { Url = "/" }];
-            return Task.CompletedTask;
-        }));
+            options.AddDocumentTransformer((document, _, _) =>
+            {
+                // Resolve operations against the document's origin, including behind TLS termination.
+                document.Servers = [new() { Url = "/" }];
+                return Task.CompletedTask;
+            });
+            options.AddOperationTransformer((operation, context, _) =>
+            {
+                if (context.Description.RelativePath?.StartsWith("api/", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    operation.Responses ??= new();
+                    operation.Responses.TryAdd("429", new Microsoft.OpenApi.OpenApiResponse
+                    {
+                        Description = "Too many requests. Retry-After specifies how many seconds to wait."
+                    });
+                }
+                return Task.CompletedTask;
+            });
+        });
 
         var app = builder.Build();
         if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("ApiDocs:Enabled"))
@@ -61,6 +79,7 @@ public partial class Program
         if (!string.IsNullOrWhiteSpace(webOrigin)) app.UseCors();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseRateLimiter();
         app.MapControllers();
         return app;
     }
