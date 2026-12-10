@@ -85,7 +85,7 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         if (teacher is null) return Forbid();
         var email = User.FindFirst("email")?.Value;
         var digest = Hash(input.Token);
-        var invitation = await db.TeacherInvitations.SingleOrDefaultAsync(i => i.TokenHash == digest, ct);
+        var invitation = await db.TeacherInvitations.SingleOrDefaultAsync(i => i.TokenHash == digest && i.Organization.DisabledAt == null, ct);
         if (invitation is null || !string.Equals(invitation.Email, email, StringComparison.OrdinalIgnoreCase))
             return BadRequest();
         var existing = await db.Memberships.SingleOrDefaultAsync(m => m.UserId == teacher.Id, ct);

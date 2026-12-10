@@ -9,6 +9,7 @@ namespace SafetyFirst.Api.Features.Organizations;
 public sealed class Organization
 {
     [Column("id")] public Guid Id { get; set; }
+    [Column("disabled_at")] public DateTimeOffset? DisabledAt { get; set; }
     [Column("join_code_prefix"), MaxLength(3)] public string? JoinCodePrefix { get; set; }
     [Column("name"), MaxLength(160)] public required string Name { get; set; }
     [Column("description"), MaxLength(2000)] public required string Description { get; set; }

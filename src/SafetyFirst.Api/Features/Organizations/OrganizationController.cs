@@ -20,7 +20,17 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
     {
         if (!User.IsSuperadmin(config)) return Forbid();
         return Ok(await db.Organizations.OrderBy(o => o.Name).ThenBy(o => o.Id)
-            .Select(o => new { o.Id, o.Name, o.Description }).ToListAsync(ct));
+            .Select(o => new { o.Id, o.Name, o.Description, o.DisabledAt }).ToListAsync(ct));
+    }
+
+    [HttpPatch("{id:guid}/status")]
+    public async Task<IActionResult> SetStatus(Guid id, OrganizationStatus input, CancellationToken ct)
+    {
+        if (!User.IsSuperadmin(config)) return Forbid();
+        var now = DateTimeOffset.UtcNow;
+        var changed = await db.Organizations.Where(o => o.Id == id).ExecuteUpdateAsync(
+            update => update.SetProperty(o => o.DisabledAt, o => input.Disabled ? o.DisabledAt ?? now : null), ct);
+        return changed == 0 ? NotFound() : NoContent();
     }
 
     [HttpPost]
@@ -82,3 +92,5 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
 
 public sealed record OrganizationDetails([Required, StringLength(160)] string Name, [StringLength(2000)] string Description,
     [RegularExpression("^[A-Za-z]{2,3}$")] string? JoinCodePrefix = null);
+
+public sealed record OrganizationStatus(bool Disabled);

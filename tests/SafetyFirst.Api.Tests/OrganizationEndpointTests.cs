@@ -9,6 +9,33 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Suspension_blocks_existing_school_sessions_and_can_be_reversed()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var (manager, organizationId) = await fixture.AddManagerAsync();
+        var (otherManager, _) = await fixture.AddManagerAsync();
+        var student = await fixture.AddStudentAsync(organizationId, "Suspension fixture");
+        var statusRoute = $"/api/organization/{organizationId}/status";
+        var disable = new { disabled = true };
+
+        fixture.SignIn(manager);
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.PatchAsJsonAsync(statusRoute, disable)).StatusCode);
+        fixture.SignIn("platform-admin-fixture");
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync(statusRoute, disable)).StatusCode);
+        fixture.SignIn(manager);
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync("/api/organization/directory")).StatusCode);
+        fixture.SignIn(student);
+        var account = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/account");
+        Assert.Equal("schoolDisabled", account.GetProperty("status").GetString());
+        fixture.SignIn(otherManager);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Client.GetAsync("/api/organization/directory")).StatusCode);
+        fixture.SignIn("platform-admin-fixture");
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync(statusRoute, new { disabled = false })).StatusCode);
+        fixture.SignIn(manager);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Client.GetAsync("/api/organization/directory")).StatusCode);
+    }
+
+    [LocalPostgresFact]
     public async Task School_registration_requires_platform_authority()
     {
         await using var fixture = await ApiTestHost.StartAsync();

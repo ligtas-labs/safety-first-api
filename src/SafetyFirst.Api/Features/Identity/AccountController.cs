@@ -29,8 +29,8 @@ public sealed class AccountController(SafetyFirstDbContext db, IConfiguration co
         if (user is null) return Ok(new { status = "needsOnboarding" });
         if (user.DisabledAt.HasValue) return Forbid();
         var membership = await db.Memberships.Where(x => x.UserId == user.Id)
-            .Select(x => new { id = x.OrganizationId, x.Organization.Name, x.IsManager }).SingleOrDefaultAsync(ct);
-        return Ok(new { status = membership is null ? "needsOrganization" : "active",
+            .Select(x => new { id = x.OrganizationId, x.Organization.Name, x.IsManager, x.Organization.DisabledAt }).SingleOrDefaultAsync(ct);
+        return Ok(new { status = membership is null ? "needsOrganization" : membership.DisabledAt is null ? "active" : "schoolDisabled",
             user.Id, user.DisplayName, user.Email, user.Role, organization = membership });
     }
 
@@ -41,7 +41,7 @@ public sealed class AccountController(SafetyFirstDbContext db, IConfiguration co
     public async Task<IActionResult> Organizations(CancellationToken ct)
     {
         if (!Verified || await Caller.AnyAsync(u => u.DisabledAt != null, ct)) return Forbid();
-        return Ok(await db.Organizations.OrderBy(x => x.Name).ThenBy(x => x.Id)
+        return Ok(await db.Organizations.Where(x => x.DisabledAt == null).OrderBy(x => x.Name).ThenBy(x => x.Id)
             .Select(x => new { x.Id, x.Name, x.Description }).ToListAsync(ct));
     }
 
@@ -56,7 +56,7 @@ public sealed class AccountController(SafetyFirstDbContext db, IConfiguration co
     {
         var email = User.FindFirst("email")?.Value;
         if (!Verified || string.IsNullOrWhiteSpace(email)) return Forbid();
-        if (!await db.Organizations.AnyAsync(x => x.Id == input.OrganizationId, ct)) return BadRequest();
+        if (!await db.Organizations.AnyAsync(x => x.Id == input.OrganizationId && x.DisabledAt == null, ct)) return BadRequest();
         var user = await Caller.SingleOrDefaultAsync(ct);
         if (user is { DisabledAt: not null } || user is not null && user.Role != "student") return Forbid();
         if (user is not null && await db.Memberships.AnyAsync(m => m.UserId == user.Id, ct))

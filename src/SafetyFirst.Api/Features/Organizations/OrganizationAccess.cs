@@ -23,6 +23,6 @@ internal static class OrganizationAccess
     public static IQueryable<OrganizationMembership> CallerMembership(this SafetyFirstDbContext db, ClaimsPrincipal principal)
     {
         var ids = db.ActiveCaller(principal).Select(u => u.Id);
-        return db.Memberships.Where(m => ids.Contains(m.UserId));
+        return db.Memberships.Where(m => ids.Contains(m.UserId) && m.Organization.DisabledAt == null);
     }
 }
