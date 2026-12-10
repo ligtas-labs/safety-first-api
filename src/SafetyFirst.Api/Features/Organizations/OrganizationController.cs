@@ -23,6 +23,24 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
             .Select(o => new { o.Id, o.Name, o.Description, o.DisabledAt }).ToListAsync(ct));
     }
 
+    [HttpGet("catalog")]
+    public async Task<IActionResult> Catalog(CancellationToken ct,
+        [FromQuery, Range(0, int.MaxValue)] int offset = 0, [FromQuery, Range(1, 50)] int limit = 10)
+    {
+        if (!User.IsSuperadmin(config)) return Forbid();
+        var total = await db.Organizations.CountAsync(ct);
+        var items = await db.Organizations.OrderBy(o => o.Name).ThenBy(o => o.Id).Skip(offset).Take(limit)
+            .Select(o => new
+            {
+                o.Id, o.Name, o.Description, o.DisabledAt,
+                managers = db.Memberships.Where(m => m.OrganizationId == o.Id && m.IsManager
+                        && m.SuspendedAt == null && m.User.DisabledAt == null && m.User.Role == "teacher")
+                    .OrderBy(m => m.User.DisplayName).ThenBy(m => m.UserId)
+                    .Select(m => new { id = m.UserId, name = m.User.DisplayName }).ToList()
+            }).ToListAsync(ct);
+        return Ok(new { items, total, offset, limit });
+    }
+
     [HttpPatch("{id:guid}/status")]
     public async Task<IActionResult> SetStatus(Guid id, OrganizationStatus input, CancellationToken ct)
     {

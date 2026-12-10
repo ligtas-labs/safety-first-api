@@ -9,6 +9,25 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Organization_catalog_pages_schools_and_returns_assigned_managers_for_superadmins()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var (manager, school) = await fixture.AddManagerAsync();
+        const string catalog = "/api/organization/catalog?offset=0&limit=50";
+        fixture.SignIn(manager);
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync(catalog)).StatusCode);
+        fixture.SignIn("platform-admin-fixture");
+        var page = await fixture.Client.GetFromJsonAsync<JsonElement>(catalog);
+        var item = page.GetProperty("items").EnumerateArray()
+            .Single(o => o.GetProperty("id").GetGuid() == school);
+        Assert.Equal("Teacher", item.GetProperty("managers")[0].GetProperty("name").GetString());
+        Assert.Equal(50, page.GetProperty("limit").GetInt32());
+        var nextPage = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/catalog?offset=1&limit=1");
+        Assert.Equal(1, nextPage.GetProperty("offset").GetInt32());
+        Assert.True(nextPage.GetProperty("items").GetArrayLength() <= 1);
+    }
+
+    [LocalPostgresFact]
     public async Task Signed_auth_email_is_branded_and_unsigned_requests_are_rejected()
     {
         await using var fixture = await ApiTestHost.StartAsync();
