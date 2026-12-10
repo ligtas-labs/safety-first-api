@@ -13,6 +13,8 @@ public sealed class OrganizationEndpointTests
     {
         await using var fixture = await ApiTestHost.StartAsync();
         var (manager, school) = await fixture.AddManagerAsync();
+        await fixture.InviteTeacherAsync(manager);
+        await fixture.AddStudentAsync(school, "Learner");
         const string catalog = "/api/organization/catalog?offset=0&limit=50";
         fixture.SignIn(manager);
         Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync(catalog)).StatusCode);
@@ -21,10 +23,38 @@ public sealed class OrganizationEndpointTests
         var item = page.GetProperty("items").EnumerateArray()
             .Single(o => o.GetProperty("id").GetGuid() == school);
         Assert.Equal("Teacher", item.GetProperty("managers")[0].GetProperty("name").GetString());
+        Assert.Equal(1, item.GetProperty("activeTeachers").GetInt32());
+        Assert.Equal(1, item.GetProperty("activeStudents").GetInt32());
         Assert.Equal(50, page.GetProperty("limit").GetInt32());
         var nextPage = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/catalog?offset=1&limit=1");
         Assert.Equal(1, nextPage.GetProperty("offset").GetInt32());
         Assert.True(nextPage.GetProperty("items").GetArrayLength() <= 1);
+    }
+
+    [LocalPostgresFact]
+    public async Task Managers_can_deactivate_students_at_their_school_only()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var (manager, school) = await fixture.AddManagerAsync();
+        var (otherManager, _) = await fixture.AddManagerAsync();
+        var student = await fixture.AddStudentAsync(school, "Learner");
+        var studentAccount = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/account");
+        var url = $"/api/organization/members/{studentAccount.GetProperty("id").GetGuid()}/status";
+        fixture.SignIn(otherManager);
+        Assert.Equal(HttpStatusCode.NotFound, (await fixture.Client.PatchAsJsonAsync(url, new { disabled = true })).StatusCode);
+        fixture.SignIn("platform-admin-fixture");
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync("/api/organization/members")).StatusCode);
+        fixture.SignIn(manager);
+        var members = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/members");
+        Assert.Contains(members.GetProperty("items").EnumerateArray(), item =>
+            item.GetProperty("displayName").GetString() == "Learner" && item.GetProperty("role").GetString() == "student");
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync(url, new { disabled = true })).StatusCode);
+        fixture.SignIn(student);
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync("/api/classes")).StatusCode);
+        fixture.SignIn(manager);
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync(url, new { disabled = false })).StatusCode);
+        fixture.SignIn(student);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Client.GetAsync("/api/classes")).StatusCode);
     }
 
     [LocalPostgresFact]
@@ -149,14 +179,16 @@ public sealed class OrganizationEndpointTests
     {
         await using var fixture = await ApiTestHost.StartAsync();
         var client = fixture.Client;
-        var (teacher, organizationId) = await fixture.AddManagerAsync();
+        var (manager, organizationId) = await fixture.AddManagerAsync();
         var student = await fixture.AddStudentAsync(organizationId, "Sam");
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/organization/directory")).StatusCode);
-        fixture.SignIn(teacher);
+        fixture.SignIn(manager);
         var courseId = await fixture.AddCourseAsync("Class A");
+        var teacher = await fixture.InviteTeacherAsync(manager);
+        fixture.SignIn(teacher);
         var classroom = await fixture.AddClassAsync(courseId, ApiTestHost.Today, ApiTestHost.Today.AddDays(7));
         await fixture.ApproveEnrollmentAsync(teacher, student, classroom);
-        fixture.SignIn(teacher);
+        fixture.SignIn(manager);
         var directory = await client.GetFromJsonAsync<JsonElement>("/api/organization/directory");
         Assert.Equal("Sam", directory.GetProperty("classes")[0].GetProperty("roster")[0].GetProperty("displayName").GetString());
         var invitedSubject = await fixture.AddTeacherAsync("Invited teacher");

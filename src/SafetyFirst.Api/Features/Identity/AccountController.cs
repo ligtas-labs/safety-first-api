@@ -30,7 +30,7 @@ public sealed class AccountController(SafetyFirstDbContext db, IConfiguration co
         if (user.DisabledAt.HasValue) return Forbid();
         var membership = await db.Memberships.Where(x => x.UserId == user.Id)
             .Select(x => new { id = x.OrganizationId, x.Organization.Name, x.IsManager, x.Organization.DisabledAt, x.SuspendedAt }).SingleOrDefaultAsync(ct);
-        return Ok(new { status = membership is null ? "needsOrganization" : membership.DisabledAt != null ? "schoolDisabled" : membership.SuspendedAt != null ? "teacherSuspended" : "active",
+        return Ok(new { status = membership is null ? "needsOrganization" : membership.DisabledAt != null ? "schoolDisabled" : membership.SuspendedAt != null ? user.Role == "student" ? "studentSuspended" : "teacherSuspended" : "active",
             user.Id, user.DisplayName, user.Email, user.Role, organization = membership });
     }
 
@@ -55,7 +55,7 @@ public sealed class AccountController(SafetyFirstDbContext db, IConfiguration co
     public async Task<IActionResult> Register(StudentRegistration input, CancellationToken ct)
     {
         var email = User.FindFirst("email")?.Value;
-        if (!Verified || string.IsNullOrWhiteSpace(email)) return Forbid();
+        if (!Verified || User.IsSuperadmin(config) || string.IsNullOrWhiteSpace(email)) return Forbid();
         if (!await db.Organizations.AnyAsync(x => x.Id == input.OrganizationId && x.DisabledAt == null, ct)) return BadRequest();
         var user = await Caller.SingleOrDefaultAsync(ct);
         if (user is { DisabledAt: not null } || user is not null && user.Role != "student") return Forbid();

@@ -13,10 +13,13 @@ public sealed class CourseEndpointTests
     {
         await using var fixture = await ApiTestHost.StartAsync();
         var client = fixture.Client;
-        var (teacher, organizationId) = await fixture.AddManagerAsync();
+        var (manager, organizationId) = await fixture.AddManagerAsync();
         var today = ApiTestHost.Today;
         var initialCourseId = await fixture.AddCourseAsync("Class A");
+        var teacher = await fixture.InviteTeacherAsync(manager);
+        fixture.SignIn(teacher);
         await fixture.AddClassAsync(initialCourseId, today, today.AddDays(7));
+        fixture.SignIn(manager);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/courses", new { title = "   " })).StatusCode);
         var courseResponse = await client.PostAsJsonAsync("/api/courses", new { title = "Occupational Safety and Health", code = "engg 1030" });
         Assert.Equal(HttpStatusCode.OK, courseResponse.StatusCode);
@@ -29,8 +32,10 @@ public sealed class CourseEndpointTests
             new { title = "Missing" })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PatchAsJsonAsync($"/api/courses/{initialCourseId}",
             new { title = "Duplicate", code = " engg 1030 " })).StatusCode);
+        fixture.SignIn(teacher);
         var firstOfferingResult = await fixture.AddClassAsync(courseId, today, today.AddDays(30), "749");
         await fixture.AddClassAsync(courseId, today, today.AddDays(30), "750");
+        fixture.SignIn(manager);
         var offeringId = firstOfferingResult.GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(coursePath,
             new { title = " Construction Safety ", code = " engg 1030 " })).StatusCode);
@@ -62,8 +67,9 @@ public sealed class CourseEndpointTests
         Assert.Equal("749", offering.GetProperty("stubCode").GetString());
         Assert.Equal("Construction Safety", offering.GetProperty("name").GetString());
 
-        var invitedSubject = await fixture.InviteTeacherAsync(teacher);
+        var invitedSubject = await fixture.InviteTeacherAsync(manager);
         fixture.SignIn(invitedSubject);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/courses", new { title = "Manager only" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PatchAsJsonAsync(coursePath,
             new { title = "Cannot edit shared catalog" })).StatusCode);
 
@@ -80,15 +86,20 @@ public sealed class CourseEndpointTests
         var (manager, _) = await fixture.AddManagerAsync();
         var today = ApiTestHost.Today;
         var activeCourse = await fixture.AddCourseAsync("Course with active offerings");
+        var teacher = await fixture.InviteTeacherAsync(manager);
+        fixture.SignIn(teacher);
         await fixture.AddClassAsync(activeCourse, today, today.AddDays(7));
+        fixture.SignIn(manager);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/courses/{activeCourse}/unpublish", null)).StatusCode);
         var publicationCourse = await client.PostAsJsonAsync("/api/courses", new { title = "Course publication fixture" });
         var publicationId = (await publicationCourse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var publicationPath = $"/api/courses/{publicationId}";
+        fixture.SignIn(teacher);
         var historicalClass = await client.PostAsJsonAsync("/api/classes",
             new { courseId = publicationId, startsOn = today.AddDays(-7), endsOn = today.AddDays(-1) });
         Assert.Equal(HttpStatusCode.OK, historicalClass.StatusCode);
         var historicalClassId = (await historicalClass.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        fixture.SignIn(manager);
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(publicationPath + "/unpublish", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(publicationPath + "/unpublish", null)).StatusCode);
@@ -96,12 +107,14 @@ public sealed class CourseEndpointTests
             row => row.GetProperty("id").GetGuid() == publicationId);
         var unpublished = await client.GetFromJsonAsync<JsonElement>("/api/courses/catalog?unpublished=true");
         Assert.Equal(publicationId, Assert.Single(unpublished.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        fixture.SignIn(teacher);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes",
             new { courseId = publicationId, startsOn = today, endsOn = today })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/classes/{historicalClassId}/republish",
             new { endsOn = today })).StatusCode);
         Assert.Contains((await client.GetFromJsonAsync<JsonElement>("/api/classes?archived=true")).EnumerateArray(),
             row => row.GetProperty("id").GetGuid() == historicalClassId && row.GetProperty("courseId").GetGuid() == publicationId);
+        fixture.SignIn(manager);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(publicationPath + "/publish", null)).StatusCode);
         Assert.Contains((await client.GetFromJsonAsync<JsonElement>("/api/courses")).EnumerateArray(),
             row => row.GetProperty("id").GetGuid() == publicationId);

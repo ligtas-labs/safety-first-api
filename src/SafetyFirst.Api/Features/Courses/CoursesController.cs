@@ -28,7 +28,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
 
     [HttpGet("catalog")]
     [EndpointSummary("List an offset page of organization courses")]
-    [EndpointDescription("Courses are sorted by title, code, and ID. The total counts matching courses in the caller's organization. Active class counts include only offerings taught by the caller.")]
+    [EndpointDescription("Courses are sorted by title, code, and ID. The total counts matching courses in the caller's organization. Active class counts cover the school for managers and personal offerings for teachers.")]
     [ProducesResponseType<CourseCatalogPage>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType(401)]
@@ -56,7 +56,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         }
 
         var activeClasses = db.Set<Classroom>().Active().Where(c => c.OrganizationId == membership.OrganizationId
-            && c.TeacherId == membership.UserId);
+            && (membership.IsManager || c.TeacherId == membership.UserId));
         if (activity == "with-classes")
             courses = courses.Where(c => activeClasses.Any(classroom => classroom.CourseId == c.Id));
         else if (activity == "without-classes")
@@ -82,7 +82,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(CourseDetails input, CancellationToken ct)
     {
-        var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher" && m.IsManager, ct);
         if (membership is null) return Forbid();
 
         var course = new Course

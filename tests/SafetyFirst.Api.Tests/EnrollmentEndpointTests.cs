@@ -16,9 +16,11 @@ public sealed class EnrollmentEndpointTests
     {
         await using var fixture = await ApiTestHost.StartAsync();
         var client = fixture.Client;
-        var (teacher, organizationId) = await fixture.AddManagerAsync();
+        var (manager, organizationId) = await fixture.AddManagerAsync();
         var today = ApiTestHost.Today;
         var initialCourseId = await fixture.AddCourseAsync("Class A");
+        var teacher = await fixture.InviteTeacherAsync(manager);
+        fixture.SignIn(teacher);
         var classroom = await fixture.AddClassAsync(initialCourseId, today, today.AddDays(7));
         var code = classroom.GetProperty("joinCode").GetString();
         await fixture.AddStudentAsync(await fixture.AddOrganizationAsync(), "Outside learner");
@@ -70,7 +72,7 @@ public sealed class EnrollmentEndpointTests
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/classes/join", new { code = newCode })).StatusCode);
         var studentClasses = await client.GetFromJsonAsync<JsonElement>("/api/classes");
         Assert.False(studentClasses[0].TryGetProperty("joinCode", out _));
-        Assert.Equal("Teacher", studentClasses[0].GetProperty("teacherName").GetString());
+        Assert.Equal("Invited teacher", studentClasses[0].GetProperty("teacherName").GetString());
         fixture.SignIn(teacher);
         var firstOfferingResult = await fixture.AddClassAsync(initialCourseId, today, today.AddDays(30), "749");
         var secondOfferingResult = await fixture.AddClassAsync(initialCourseId, today, today.AddDays(30), "750");

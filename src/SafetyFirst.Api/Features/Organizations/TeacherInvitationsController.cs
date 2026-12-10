@@ -165,6 +165,7 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
     [ProducesResponseType(415)]
     public async Task<IActionResult> Accept(InvitationCode input, CancellationToken ct)
     {
+        if (User.IsSuperadmin(config)) return Forbid();
         var subject = User.FindFirst("sub")?.Value;
         if (string.IsNullOrWhiteSpace(subject) || !bool.TryParse(User.FindFirst("emailVerified")?.Value, out var verified) || !verified) return Forbid();
         var email = User.FindFirst("email")?.Value;

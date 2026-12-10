@@ -26,7 +26,7 @@ public sealed class TeacherRequestsController(SafetyFirstDbContext db, IHttpClie
     {
         var subject = User.FindFirst("sub")?.Value;
         var email = User.FindFirst("email")?.Value;
-        if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(email)
+        if (User.IsSuperadmin(config) || string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(email)
             || !bool.TryParse(User.FindFirst("emailVerified")?.Value, out var verified) || !verified
             || !await db.Organizations.AnyAsync(o => o.Id == input.OrganizationId && o.DisabledAt == null, ct))
             return Forbid();
@@ -84,18 +84,6 @@ public sealed class TeacherRequestsController(SafetyFirstDbContext db, IHttpClie
         catch (DbUpdateConcurrencyException) { return Conflict(); }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex)) { return Conflict(); }
         return NoContent();
-    }
-
-    [HttpPatch("~/api/organization/teachers/{userId:guid}/status")]
-    public async Task<IActionResult> Suspend(Guid userId, OrganizationStatus input, CancellationToken ct)
-    {
-        var manager = await Managers.SingleOrDefaultAsync(ct);
-        if (manager is null) return Forbid();
-        var now = DateTimeOffset.UtcNow;
-        var changed = await db.Memberships.Where(m => m.UserId == userId && m.OrganizationId == manager.OrganizationId
-                && !m.IsManager && m.User.Role == "teacher")
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.SuspendedAt, m => input.Disabled ? m.SuspendedAt ?? now : null), ct);
-        return changed == 0 ? NotFound() : NoContent();
     }
 
     private static bool IsUniqueViolation(DbUpdateException error) =>

@@ -52,7 +52,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType<ProblemDetails>(409)]
     public async Task<IActionResult> Create(CreateClass input, CancellationToken ct)
     {
-        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher" && !m.IsManager, ct);
         if (teacher is null) return Forbid();
         if (input.CourseId is not { } courseId) return BadRequest("Select a course before creating a class.");
         if (input.StartsOn is not { } start || input.EndsOn is not { } end || end < start)
@@ -131,7 +131,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType<ProblemDetails>(409)]
     public async Task<IActionResult> Republish(Guid classId, RepublishClass input, CancellationToken ct)
     {
-        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher" && !m.IsManager, ct);
         if (teacher is null) return Forbid();
 
         var archived = ArchivedClasses().Where(c => c.CourseId != null && c.Id == classId && c.TeacherId == teacher.UserId
@@ -161,7 +161,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
 
     private async Task<IQueryable<Classroom>?> OwnedActiveClass(Guid classId, CancellationToken ct)
     {
-        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher" && !m.IsManager, ct);
         if (teacher is null) return null;
 
         return ActiveClasses().Where(c => c.Id == classId && c.TeacherId == teacher.UserId
@@ -177,7 +177,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(404)]
     public async Task<IActionResult> InitializeCode(Guid classId, [FromQuery] bool replace, CancellationToken ct)
     {
-        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher" && !m.IsManager, ct);
         if (teacher is null) return Forbid();
 
         var ownClass = ActiveClasses().Where(c => c.Id == classId && c.TeacherId == teacher.UserId
@@ -271,7 +271,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     private async Task<IActionResult> DecideEnrollment(Guid classId, Guid enrollmentId, string requiredStatus,
         string nextStatus, CancellationToken ct)
     {
-        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher" && !m.IsManager, ct);
         if (teacher is null) return Forbid();
         var ownClass = ActiveClasses().Where(c => c.Id == classId && c.TeacherId == teacher.UserId
             && c.OrganizationId == teacher.OrganizationId);
