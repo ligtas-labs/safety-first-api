@@ -9,6 +9,30 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Manager_replacement_revokes_old_link_and_grants_access_to_verified_invitee()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var school = await fixture.AddOrganizationAsync();
+        var invitee = Guid.NewGuid().ToString();
+        var address = new { email = invitee + "@example.test" };
+        var path = $"/api/organization/{school}/manager-invitations";
+        fixture.SignIn(await fixture.AddTeacherAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.PostAsJsonAsync(path, address)).StatusCode);
+        fixture.SignIn("platform-admin-fixture");
+        Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(path, address)).StatusCode);
+        var oldToken = fixture.Delivery.Code;
+        Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(path, address)).StatusCode);
+        var replacement = fixture.Delivery.Code;
+        fixture.SignIn(invitee);
+        Assert.Equal(HttpStatusCode.BadRequest, (await fixture.Client.PostAsJsonAsync(
+            "/api/organization/invitations/accept", new { token = oldToken })).StatusCode);
+        for (var retry = 0; retry < 2; retry++)
+            Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PostAsJsonAsync(
+                "/api/organization/invitations/accept", new { token = replacement })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Client.GetAsync("/api/organization/directory")).StatusCode);
+    }
+
+    [LocalPostgresFact]
     public async Task Suspension_blocks_existing_school_sessions_and_can_be_reversed()
     {
         await using var fixture = await ApiTestHost.StartAsync();

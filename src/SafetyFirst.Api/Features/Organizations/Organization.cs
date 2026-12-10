@@ -34,6 +34,9 @@ public sealed class TeacherInvitation
     [Column("email")] public required string Email { get; set; }
     [Column("token_hash")] public required string TokenHash { get; set; }
     [Column("expires_at")] public DateTimeOffset ExpiresAt { get; set; }
-    [Column("accepted_at")] public DateTimeOffset? AcceptedAt { get; set; }
+    [ConcurrencyCheck, Column("accepted_at")] public DateTimeOffset? AcceptedAt { get; set; }
+    [Column("is_manager")] public bool IsManager { get; set; }
+    [ConcurrencyCheck, Column("revoked_at")] public DateTimeOffset? RevokedAt { get; set; }
+    [Column("delivery_failed_at")] public DateTimeOffset? DeliveryFailedAt { get; set; }
     public Organization Organization { get; set; } = null!;
 }

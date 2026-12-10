@@ -29,34 +29,89 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         var manager = await db.CallerMembership(User).Where(m => m.IsManager && m.User.Role == "teacher")
             .Select(m => new { m.OrganizationId, m.Organization.Name }).SingleOrDefaultAsync(ct);
         if (manager is null) return Forbid();
+        return await Send(manager.OrganizationId, manager.Name, input.Email, false, ct);
+    }
+
+    [HttpPost("~/api/organization/{id:guid}/manager-invitations")]
+    [EnableRateLimiting(ApiRateLimiting.TeacherInvitationPolicy)]
+    public async Task<IActionResult> InviteManager(Guid id, InvitationAddress input, CancellationToken ct)
+    {
+        if (!User.IsSuperadmin(config)) return Forbid();
+        var school = await db.Organizations.SingleOrDefaultAsync(o => o.Id == id && o.DisabledAt == null, ct);
+        if (school is null) return NotFound();
+        return await Send(id, school.Name, input.Email, true, ct);
+    }
+
+    [HttpGet("~/api/organization/{id:guid}/manager-invitations")]
+    public async Task<IActionResult> ListManagers(Guid id, CancellationToken ct)
+    {
+        if (!User.IsSuperadmin(config)) return Forbid();
+        var now = DateTimeOffset.UtcNow;
+        return Ok(await db.TeacherInvitations.Where(i => i.OrganizationId == id && i.IsManager)
+            .OrderByDescending(i => i.ExpiresAt).Select(i => new
+            {
+                i.Id, i.Email, i.ExpiresAt, deliveryFailed = i.DeliveryFailedAt != null,
+                status = i.AcceptedAt != null ? "accepted" : i.RevokedAt != null ? "revoked"
+                    : i.ExpiresAt <= now ? "expired" : "pending"
+            }).ToListAsync(ct));
+    }
+
+    [HttpDelete("~/api/organization/{id:guid}/manager-invitations/{invitationId:guid}")]
+    public async Task<IActionResult> RevokeManager(Guid id, Guid invitationId, CancellationToken ct)
+    {
+        if (!User.IsSuperadmin(config)) return Forbid();
+        var now = DateTimeOffset.UtcNow;
+        var changed = await db.TeacherInvitations.Where(i => i.Id == invitationId
+            && i.IsManager && i.OrganizationId == id && i.AcceptedAt == null && i.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), ct);
+        return changed == 0 ? NotFound() : NoContent();
+    }
+
+    private async Task<IActionResult> Send(Guid organizationId, string organizationName, string email,
+        bool isManager, CancellationToken ct)
+    {
         var key = config["RESEND_API_KEY"];
         var from = config["RESEND_FROM_EMAIL"];
         if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(from)
             || !Uri.TryCreate(config["WebOrigin"], UriKind.Absolute, out var origin) || origin.Scheme != "https")
             return StatusCode(503);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        var invitation = new TeacherInvitation { OrganizationId = manager.OrganizationId,
-            Email = input.Email.Trim().ToLowerInvariant(), TokenHash = Hash(token), ExpiresAt = DateTimeOffset.UtcNow.AddDays(3) };
+        var invitation = new TeacherInvitation { OrganizationId = organizationId, IsManager = isManager,
+            Email = email.Trim().ToLowerInvariant(), TokenHash = Hash(token), ExpiresAt = DateTimeOffset.UtcNow.AddDays(3) };
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (isManager)
+        {
+            // Serialize replacements for this school and confirm it is still open.
+            var active = await db.Organizations.Where(o => o.Id == organizationId && o.DisabledAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Name, o => o.Name), ct);
+            if (active == 0) return NotFound();
+            var now = DateTimeOffset.UtcNow;
+            await db.TeacherInvitations.Where(i => i.IsManager && i.OrganizationId == organizationId
+                && i.Email == invitation.Email && i.AcceptedAt == null && i.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), ct);
+        }
         db.Add(invitation);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         var link = new Uri(origin, "/invite#token=" + token);
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         request.Headers.Add("Idempotency-Key", invitation.Id.ToString());
-        var school = System.Net.WebUtility.HtmlEncode(manager.Name);
+        var school = System.Net.WebUtility.HtmlEncode(organizationName);
+        var role = isManager ? "organization manager" : "teacher";
         var inviteUrl = System.Net.WebUtility.HtmlEncode(link.AbsoluteUri);
         request.Content = JsonContent.Create(new
         {
             from, to = new[] { invitation.Email },
-            subject = "Safety First teacher invitation",
-            text = $"You have been invited to join {manager.Name} as a teacher. Sign in with this email address and accept within three days: {link}",
+            subject = $"Safety First {role} invitation",
+            text = $"You have been invited to join {organizationName} as a {role}. Sign in with this email address and accept within three days: {link}",
             html = $"""
                 <div style="max-width:560px;margin:auto;font-family:Arial,sans-serif;color:#171d27">
                   <div style="background:#171d27;color:#ffcf38;padding:20px;font-size:18px;font-weight:bold">Safety First</div>
                   <div style="padding:20px;border:1px solid #e4e7eb">
-                    <h1 style="font-size:24px">Join {school} as a teacher</h1>
+                    <h1 style="font-size:24px">Join {school} as a {role}</h1>
                     <p>Sign in with the email address that received this invitation. The link expires in three days.</p>
-                    <a href="{inviteUrl}" style="display:inline-block;background:#1745ce;color:white;padding:12px 18px;text-decoration:none">Accept teacher invitation</a>
+                    <a href="{inviteUrl}" style="display:inline-block;background:#1745ce;color:white;padding:12px 18px;text-decoration:none">Accept invitation</a>
                   </div>
                 </div>
                 """
@@ -65,11 +120,18 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         {
             using var client = http.CreateClient();
             using var delivery = await client.SendAsync(request, ct);
-            if (!delivery.IsSuccessStatusCode) return StatusCode(503);
+            if (!delivery.IsSuccessStatusCode) return await MarkDeliveryFailed(invitation, ct);
         }
-        catch (HttpRequestException) { return StatusCode(503); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return StatusCode(503); }
+        catch (HttpRequestException) { return await MarkDeliveryFailed(invitation, ct); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return await MarkDeliveryFailed(invitation, ct); }
         return Accepted();
+    }
+
+    private async Task<IActionResult> MarkDeliveryFailed(TeacherInvitation invitation, CancellationToken ct)
+    {
+        invitation.DeliveryFailedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return StatusCode(503);
     }
 
     [HttpPost("accept")]
@@ -81,22 +143,41 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
     [ProducesResponseType(415)]
     public async Task<IActionResult> Accept(InvitationCode input, CancellationToken ct)
     {
-        var teacher = await db.ActiveCaller(User).SingleOrDefaultAsync(u => u.Role == "teacher", ct);
-        if (teacher is null) return Forbid();
+        var subject = User.FindFirst("sub")?.Value;
+        if (string.IsNullOrWhiteSpace(subject) || !bool.TryParse(User.FindFirst("emailVerified")?.Value, out var verified) || !verified) return Forbid();
         var email = User.FindFirst("email")?.Value;
         var digest = Hash(input.Token);
         var invitation = await db.TeacherInvitations.SingleOrDefaultAsync(i => i.TokenHash == digest && i.Organization.DisabledAt == null, ct);
         if (invitation is null || !string.Equals(invitation.Email, email, StringComparison.OrdinalIgnoreCase))
             return BadRequest();
+        var teacher = await db.Set<SafetyFirst.Api.Features.Identity.UserAccount>()
+            .SingleOrDefaultAsync(u => u.NeonAuthSubject == subject, ct);
+        if (teacher is not null && (teacher.Role != "teacher" || teacher.DisabledAt != null)) return Forbid();
+        if (teacher is null)
+        {
+            teacher = new SafetyFirst.Api.Features.Identity.UserAccount
+            {
+                Id = Guid.NewGuid(), NeonAuthSubject = subject, Email = invitation.Email,
+                Role = "teacher", DisplayName = invitation.Email.Split('@')[0]
+            };
+            db.Add(teacher);
+        }
         var existing = await db.Memberships.SingleOrDefaultAsync(m => m.UserId == teacher.Id, ct);
         if (invitation.AcceptedAt.HasValue)
             return existing?.OrganizationId == invitation.OrganizationId ? NoContent() : Conflict();
-        if (invitation.ExpiresAt <= DateTimeOffset.UtcNow) return BadRequest();
+        if (invitation.RevokedAt != null || invitation.ExpiresAt <= DateTimeOffset.UtcNow) return BadRequest();
         if (existing is not null && existing.OrganizationId != invitation.OrganizationId) return Conflict();
         if (existing is null)
-            db.Memberships.Add(new OrganizationMembership { UserId = teacher.Id, OrganizationId = invitation.OrganizationId });
+            db.Memberships.Add(new OrganizationMembership { UserId = teacher.Id, OrganizationId = invitation.OrganizationId, IsManager = invitation.IsManager });
+        if (existing is not null && invitation.IsManager) existing.IsManager = true;
         invitation.AcceptedAt = DateTimeOffset.UtcNow;
         try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            return await db.TeacherInvitations.AnyAsync(i => i.Id == invitation.Id && i.AcceptedAt != null, ct)
+                ? NoContent() : Conflict();
+        }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             db.ChangeTracker.Clear();
