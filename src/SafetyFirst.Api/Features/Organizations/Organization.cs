@@ -21,6 +21,7 @@ public sealed class OrganizationMembership
     [Key, Column("user_id"), ForeignKey(nameof(User))] public Guid UserId { get; set; }
     [Column("organization_id"), ForeignKey(nameof(Organization))] public Guid OrganizationId { get; set; }
     [Column("is_manager")] public bool IsManager { get; set; }
+    [Column("suspended_at")] public DateTimeOffset? SuspendedAt { get; set; }
     public UserAccount User { get; set; } = null!;
     public Organization Organization { get; set; } = null!;
 }
@@ -39,4 +40,15 @@ public sealed class TeacherInvitation
     [ConcurrencyCheck, Column("revoked_at")] public DateTimeOffset? RevokedAt { get; set; }
     [Column("delivery_failed_at")] public DateTimeOffset? DeliveryFailedAt { get; set; }
     public Organization Organization { get; set; } = null!;
+}
+
+[Table("teacher_join_requests")]
+[PrimaryKey(nameof(OrganizationId), nameof(UserId))]
+public sealed class TeacherJoinRequest
+{
+    [Column("organization_id"), ForeignKey(nameof(Organization))] public Guid OrganizationId { get; set; }
+    [Column("user_id"), ForeignKey(nameof(User))] public Guid UserId { get; set; }
+    [Column("status"), MaxLength(16), ConcurrencyCheck] public string Status { get; set; } = "pending";
+    public Organization Organization { get; set; } = null!;
+    public UserAccount User { get; set; } = null!;
 }

@@ -88,6 +88,28 @@ internal sealed class ApiTestHost(
             Claims = new Dictionary<string, object> { ["sub"] = subject, ["emailVerified"] = verified,
                 ["email"] = email ?? subject + "@example.test" }, SigningCredentials = new SigningCredentials(signingKey, "EdDSA") });
 
+    public HttpRequestMessage AuthEmailWebhook(string payload)
+    {
+        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var header = Base64UrlEncoder.Encode("{\"alg\":\"EdDSA\"}");
+        var data = Base64UrlEncoder.Encode($"{timestamp}.{Base64UrlEncoder.Encode(payload)}");
+        var factory = signingKey.CryptoProviderFactory;
+        var signer = factory.CreateForSigning(signingKey, "EdDSA");
+        try
+        {
+            var signed = Base64UrlEncoder.Encode(signer.Sign(System.Text.Encoding.ASCII.GetBytes($"{header}.{data}")));
+            var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/email-webhook")
+            {
+                Content = new StringContent(payload, System.Text.Encoding.UTF8, "application/json")
+            };
+            request.Headers.Add("Neon-Better-Auth-Timestamp", timestamp);
+            request.Headers.Add("Neon-Better-Auth-Signature-Kid", signingKey.KeyId);
+            request.Headers.Add("Neon-Better-Auth-Signature", $"{header}..{signed}");
+            return request;
+        }
+        finally { factory.ReleaseSignatureProvider(signer); }
+    }
+
     public string MobileToken(string subject, string clientId) => new JsonWebTokenHandler().CreateToken(
         new SecurityTokenDescriptor { Issuer = Issuer + "/test/auth", Audience = "https://api.example.test",
             Expires = DateTime.UtcNow.AddMinutes(2), Claims = new Dictionary<string, object>
@@ -213,13 +235,15 @@ internal sealed class ApiTestHost(
     {
         public string? Code { get; private set; }
         public string? Recipient { get; private set; }
+        public string? Html { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Assert.Equal("https://api.resend.com/emails", request.RequestUri!.ToString());
             Assert.Equal("fixture", request.Headers.Authorization!.Parameter);
             var message = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            Html = message.GetProperty("html").GetString();
             Recipient = message.GetProperty("to")[0].GetString();
-            Code = message.GetProperty("text").GetString()!.Split("#token=")[1];
+            Code = message.GetProperty("text").GetString()!.Split("#token=").ElementAtOrDefault(1);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
     }

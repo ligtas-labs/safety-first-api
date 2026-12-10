@@ -29,8 +29,8 @@ public sealed class AccountController(SafetyFirstDbContext db, IConfiguration co
         if (user is null) return Ok(new { status = "needsOnboarding" });
         if (user.DisabledAt.HasValue) return Forbid();
         var membership = await db.Memberships.Where(x => x.UserId == user.Id)
-            .Select(x => new { id = x.OrganizationId, x.Organization.Name, x.IsManager, x.Organization.DisabledAt }).SingleOrDefaultAsync(ct);
-        return Ok(new { status = membership is null ? "needsOrganization" : membership.DisabledAt is null ? "active" : "schoolDisabled",
+            .Select(x => new { id = x.OrganizationId, x.Organization.Name, x.IsManager, x.Organization.DisabledAt, x.SuspendedAt }).SingleOrDefaultAsync(ct);
+        return Ok(new { status = membership is null ? "needsOrganization" : membership.DisabledAt != null ? "schoolDisabled" : membership.SuspendedAt != null ? "teacherSuspended" : "active",
             user.Id, user.DisplayName, user.Email, user.Role, organization = membership });
     }
 

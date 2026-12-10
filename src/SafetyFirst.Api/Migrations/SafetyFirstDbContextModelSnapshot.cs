@@ -765,6 +765,10 @@ namespace SafetyFirst.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
+                    b.Property<DateTimeOffset?>("SuspendedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("suspended_at");
+
                     b.HasKey("UserId");
 
                     b.HasIndex("OrganizationId");
@@ -823,6 +827,30 @@ namespace SafetyFirst.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("teacher_invitations");
+                });
+
+            modelBuilder.Entity("SafetyFirst.Api.Features.Organizations.TeacherJoinRequest", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("OrganizationId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("teacher_join_requests");
                 });
 
             modelBuilder.Entity("SafetyFirst.Api.Features.Assignments.Assignment", b =>
@@ -1051,6 +1079,25 @@ namespace SafetyFirst.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Organization");
+                });
+
+            modelBuilder.Entity("SafetyFirst.Api.Features.Organizations.TeacherJoinRequest", b =>
+                {
+                    b.HasOne("SafetyFirst.Api.Features.Organizations.Organization", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SafetyFirst.Api.Features.Identity.UserAccount", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Organization");
+
+                    b.Navigation("User");
                 });
 #pragma warning restore 612, 618
         }

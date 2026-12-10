@@ -75,7 +75,7 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
             m.Organization.Description }).SingleOrDefaultAsync(ct);
         if (manager is null) return Forbid();
         var people = await db.Memberships.Where(m => m.OrganizationId == manager.OrganizationId)
-            .OrderBy(m => m.User.DisplayName).Select(m => new { m.User.Id, m.User.DisplayName, m.User.Role }).ToListAsync(ct);
+            .OrderBy(m => m.User.DisplayName).Select(m => new { m.User.Id, m.User.DisplayName, m.User.Role, m.IsManager, m.SuspendedAt }).ToListAsync(ct);
         var classes = await (from classroom in db.Set<Classroom>()
             join teacher in db.Set<UserAccount>() on classroom.TeacherId equals teacher.Id
             where classroom.OrganizationId == manager.OrganizationId

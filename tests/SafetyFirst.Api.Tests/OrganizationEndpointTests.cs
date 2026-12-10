@@ -9,6 +9,54 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Signed_auth_email_is_branded_and_unsigned_requests_are_rejected()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        const string payload = """
+            {"event_id":"fixture-otp","event_type":"send.otp","user":{"email":"otp@example.test"},"event_data":{"otp_code":"123456"}}
+            """;
+        using var request = fixture.AuthEmailWebhook(payload);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Client.SendAsync(request)).StatusCode);
+        Assert.Equal("otp@example.test", fixture.Delivery.Recipient);
+        Assert.Contains("safety-first-icon.png", fixture.Delivery.Html);
+        using var unsigned = new StringContent(payload, System.Text.Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await fixture.Client.PostAsync("/api/auth/email-webhook", unsigned)).StatusCode);
+    }
+
+    [LocalPostgresFact]
+    public async Task Teacher_requests_and_suspension_are_scoped_to_the_managers_school()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var (manager, school) = await fixture.AddManagerAsync();
+        var (otherManager, _) = await fixture.AddManagerAsync();
+        var teacher = Guid.NewGuid().ToString();
+        const string requests = "/api/organization/teacher-requests";
+        fixture.SignIn(teacher);
+        Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(requests, new { organizationId = school })).StatusCode);
+        Assert.Equal(manager + "@example.test", fixture.Delivery.Recipient);
+        fixture.SignIn(manager);
+        var list = await fixture.Client.GetFromJsonAsync<JsonElement>(requests);
+        var teacherId = list[0].GetProperty("userId").GetGuid();
+        fixture.SignIn(otherManager);
+        Assert.Equal(HttpStatusCode.NotFound, (await fixture.Client.PatchAsJsonAsync($"{requests}/{teacherId}", new { approved = true })).StatusCode);
+        fixture.SignIn(manager);
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync($"{requests}/{teacherId}", new { approved = true })).StatusCode);
+        const string account = "/api/account";
+        fixture.SignIn(teacher);
+        Assert.Equal("active", (await fixture.Client.GetFromJsonAsync<JsonElement>(account)).GetProperty("status").GetString());
+        var status = $"/api/organization/teachers/{teacherId}/status";
+        fixture.SignIn(manager);
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync(status, new { disabled = true })).StatusCode);
+        fixture.SignIn(teacher);
+        Assert.Equal("teacherSuspended", (await fixture.Client.GetFromJsonAsync<JsonElement>(account)).GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync("/api/courses")).StatusCode);
+        fixture.SignIn(manager);
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync(status, new { disabled = false })).StatusCode);
+        fixture.SignIn(teacher);
+        Assert.Equal("active", (await fixture.Client.GetFromJsonAsync<JsonElement>(account)).GetProperty("status").GetString());
+    }
+
+    [LocalPostgresFact]
     public async Task Manager_replacement_revokes_old_link_and_grants_access_to_verified_invitee()
     {
         await using var fixture = await ApiTestHost.StartAsync();

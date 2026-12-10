@@ -107,7 +107,7 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
             text = $"You have been invited to join {organizationName} as a {role}. Sign in with this email address and accept within three days: {link}",
             html = $"""
                 <div style="max-width:560px;margin:auto;font-family:Arial,sans-serif;color:#171d27">
-                  <div style="background:#171d27;color:#ffcf38;padding:20px;font-size:18px;font-weight:bold">Safety First</div>
+                  {SchoolEmail.Header(origin)}
                   <div style="padding:20px;border:1px solid #e4e7eb">
                     <h1 style="font-size:24px">Join {school} as a {role}</h1>
                     <p>Sign in with the email address that received this invitation. The link expires in three days.</p>

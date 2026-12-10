@@ -8,6 +8,7 @@ public sealed class SafetyFirstDbContext(DbContextOptions<SafetyFirstDbContext> 
 {
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<OrganizationMembership> Memberships => Set<OrganizationMembership>();
+    public DbSet<TeacherJoinRequest> TeacherJoinRequests => Set<TeacherJoinRequest>();
     public DbSet<TeacherInvitation> TeacherInvitations => Set<TeacherInvitation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
