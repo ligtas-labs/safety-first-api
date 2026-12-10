@@ -45,11 +45,27 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
     [HttpGet("~/api/organization/manager-invitations")]
     public async Task<IActionResult> Catalog(CancellationToken ct,
         [FromQuery, Range(0, int.MaxValue)] int offset = 0,
-        [FromQuery, Range(1, 50)] int limit = 10)
+        [FromQuery, Range(1, 50)] int limit = 10,
+        [FromQuery, StringLength(160)] string? search = null,
+        [FromQuery, RegularExpression("^(pending|accepted|expired|revoked)$")] string? status = null)
     {
         if (!User.IsSuperadmin(config)) return Forbid();
         var now = DateTimeOffset.UtcNow;
         var invitations = db.TeacherInvitations.Where(i => i.IsManager);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            invitations = invitations.Where(i => i.Email.ToLower().Contains(term)
+                || i.Organization.Name.ToLower().Contains(term));
+        }
+        invitations = status switch
+        {
+            "accepted" => invitations.Where(i => i.AcceptedAt != null),
+            "revoked" => invitations.Where(i => i.AcceptedAt == null && i.RevokedAt != null),
+            "expired" => invitations.Where(i => i.AcceptedAt == null && i.RevokedAt == null && i.ExpiresAt <= now),
+            "pending" => invitations.Where(i => i.AcceptedAt == null && i.RevokedAt == null && i.ExpiresAt > now),
+            _ => invitations
+        };
         var total = await invitations.CountAsync(ct);
         var items = await invitations.OrderByDescending(i => i.ExpiresAt).ThenBy(i => i.Id)
             .Skip(offset).Take(limit).Select(i => new

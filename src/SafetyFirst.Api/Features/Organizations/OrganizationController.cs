@@ -25,11 +25,21 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
 
     [HttpGet("catalog")]
     public async Task<IActionResult> Catalog(CancellationToken ct,
-        [FromQuery, Range(0, int.MaxValue)] int offset = 0, [FromQuery, Range(1, 50)] int limit = 10)
+        [FromQuery, Range(0, int.MaxValue)] int offset = 0, [FromQuery, Range(1, 50)] int limit = 10,
+        [FromQuery, StringLength(160)] string? search = null,
+        [FromQuery, RegularExpression("^(active|disabled)$")] string? status = null)
     {
         if (!User.IsSuperadmin(config)) return Forbid();
-        var total = await db.Organizations.CountAsync(ct);
-        var items = await db.Organizations.OrderBy(o => o.Name).ThenBy(o => o.Id).Skip(offset).Take(limit)
+        var schools = db.Organizations.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            schools = schools.Where(o => o.Name.ToLower().Contains(term));
+        }
+        if (status == "active") schools = schools.Where(o => o.DisabledAt == null);
+        if (status == "disabled") schools = schools.Where(o => o.DisabledAt != null);
+        var total = await schools.CountAsync(ct);
+        var items = await schools.OrderBy(o => o.Name).ThenBy(o => o.Id).Skip(offset).Take(limit)
             .Select(o => new
             {
                 o.Id, o.Name, o.Description, o.DisabledAt,
@@ -109,6 +119,28 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
                         && member.OrganizationId == classroom.OrganizationId
                     select new { member.User.Id, member.User.DisplayName }).ToList() }).ToListAsync(ct);
         return Ok(new { organization = manager, people, classes });
+    }
+
+    [HttpGet("activity")]
+    public async Task<IActionResult> Activity(CancellationToken ct)
+    {
+        var organizationIds = Managers.Select(m => m.OrganizationId);
+        var now = DateTimeOffset.UtcNow;
+        var activity = await db.Organizations.Where(o => organizationIds.Contains(o.Id))
+            .Select(o => new
+            {
+                pendingRequests = db.TeacherJoinRequests.Count(r => r.OrganizationId == o.Id
+                    && r.Status == "pending" && r.User.DisabledAt == null
+                    && !db.Memberships.Any(m => m.UserId == r.UserId)),
+                pendingInvitations = db.TeacherInvitations.Count(i => i.OrganizationId == o.Id
+                    && !i.IsManager && i.AcceptedAt == null && i.RevokedAt == null
+                    && i.DeliveryFailedAt == null && i.ExpiresAt > now),
+                activeTeachers = db.Memberships.Count(m => m.OrganizationId == o.Id
+                    && !m.IsManager && m.User.Role == "teacher" && m.SuspendedAt == null && m.User.DisabledAt == null),
+                activeStudents = db.Memberships.Count(m => m.OrganizationId == o.Id
+                    && m.User.Role == "student" && m.SuspendedAt == null && m.User.DisabledAt == null)
+            }).SingleOrDefaultAsync(ct);
+        return activity is null ? Forbid() : Ok(activity);
     }
 }
 

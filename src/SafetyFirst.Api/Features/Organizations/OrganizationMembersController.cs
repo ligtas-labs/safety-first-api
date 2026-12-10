@@ -17,10 +17,23 @@ public sealed class OrganizationMembersController(SafetyFirstDbContext db) : Con
 
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct,
-        [FromQuery, Range(0, int.MaxValue)] int offset = 0, [FromQuery, Range(1, 50)] int limit = 10)
+        [FromQuery, Range(0, int.MaxValue)] int offset = 0, [FromQuery, Range(1, 50)] int limit = 10,
+        [FromQuery, StringLength(160)] string? search = null,
+        [FromQuery, RegularExpression("^(teacher|student|manager)$")] string? role = null,
+        [FromQuery, RegularExpression("^(active|inactive)$")] string? status = null)
     {
         if (!await Managers.AnyAsync(ct)) return Forbid();
         var members = SchoolMembers.Where(m => m.User.Role == "teacher" || m.User.Role == "student");
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            members = members.Where(m => m.User.DisplayName.ToLower().Contains(term)
+                || m.User.Email.ToLower().Contains(term));
+        }
+        if (role == "manager") members = members.Where(m => m.IsManager);
+        else if (role != null) members = members.Where(m => !m.IsManager && m.User.Role == role);
+        if (status == "active") members = members.Where(m => m.SuspendedAt == null && m.User.DisabledAt == null);
+        if (status == "inactive") members = members.Where(m => m.SuspendedAt != null || m.User.DisabledAt != null);
         var total = await members.CountAsync(ct);
         var items = await members.OrderBy(m => m.User.DisplayName).ThenBy(m => m.UserId).Skip(offset).Take(limit)
             .Select(m => new

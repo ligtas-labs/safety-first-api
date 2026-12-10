@@ -25,6 +25,9 @@ public sealed class OrganizationEndpointTests
         Assert.Equal("Teacher", item.GetProperty("managers")[0].GetProperty("name").GetString());
         Assert.Equal(1, item.GetProperty("activeTeachers").GetInt32());
         Assert.Equal(1, item.GetProperty("activeStudents").GetInt32());
+        var filtered = await fixture.Client.GetFromJsonAsync<JsonElement>(
+            "/api/organization/catalog?search=clearly-missing-school&status=active");
+        Assert.Equal(0, filtered.GetProperty("total").GetInt32());
         Assert.Equal(50, page.GetProperty("limit").GetInt32());
         var nextPage = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/catalog?offset=1&limit=1");
         Assert.Equal(1, nextPage.GetProperty("offset").GetInt32());
@@ -48,7 +51,14 @@ public sealed class OrganizationEndpointTests
         var members = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/members");
         Assert.Contains(members.GetProperty("items").EnumerateArray(), item =>
             item.GetProperty("displayName").GetString() == "Learner" && item.GetProperty("role").GetString() == "student");
+        var filtered = await fixture.Client.GetFromJsonAsync<JsonElement>(
+            "/api/organization/members?search=learner&role=student&status=active");
+        Assert.Equal(1, filtered.GetProperty("total").GetInt32());
+        var before = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/activity");
+        Assert.Equal(1, before.GetProperty("activeStudents").GetInt32());
         Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync(url, new { disabled = true })).StatusCode);
+        var after = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/activity");
+        Assert.Equal(0, after.GetProperty("activeStudents").GetInt32());
         fixture.SignIn(student);
         Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync("/api/classes")).StatusCode);
         fixture.SignIn(manager);
@@ -128,6 +138,9 @@ public sealed class OrganizationEndpointTests
         Assert.All(matches, i => Assert.Equal("Test school", i.GetProperty("organizationName").GetString()));
         Assert.Contains(matches, i => i.GetProperty("status").GetString() == "pending");
         Assert.Contains(matches, i => i.GetProperty("status").GetString() == "revoked");
+        var filtered = await fixture.Client.GetFromJsonAsync<JsonElement>(
+            $"/api/organization/manager-invitations?search={invitee}&status=pending");
+        Assert.Equal(1, filtered.GetProperty("total").GetInt32());
         fixture.SignIn(invitee);
         Assert.Equal(HttpStatusCode.BadRequest, (await fixture.Client.PostAsJsonAsync(
             "/api/organization/invitations/accept", new { token = oldToken })).StatusCode);
