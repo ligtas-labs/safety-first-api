@@ -33,7 +33,7 @@ public sealed class OrganizationMembersController(SafetyFirstDbContext db) : Con
                 || m.User.Email.ToLower().Contains(term));
         }
         if (role == "manager") members = members.Where(m => m.IsManager);
-        else if (role != null) members = members.Where(m => !m.IsManager && m.User.Role == role);
+        else members = members.Where(m => !m.IsManager && (role == null || m.User.Role == role));
         if (status == "active") members = members.Where(m => m.SuspendedAt == null && m.User.DisabledAt == null);
         if (status == "inactive") members = members.Where(m => m.SuspendedAt != null || m.User.DisabledAt != null);
         var total = await members.CountAsync(ct);

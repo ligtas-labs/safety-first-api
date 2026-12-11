@@ -50,6 +50,8 @@ public sealed class OrganizationEndpointTests
         Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync("/api/organization/members")).StatusCode);
         fixture.SignIn(manager);
         var members = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/members");
+        Assert.Equal(1, members.GetProperty("total").GetInt32());
+        Assert.DoesNotContain(members.GetProperty("items").EnumerateArray(), item => item.GetProperty("isManager").GetBoolean());
         Assert.Contains(members.GetProperty("items").EnumerateArray(), item =>
             item.GetProperty("displayName").GetString() == "Learner" && item.GetProperty("role").GetString() == "student");
         var filtered = await fixture.Client.GetFromJsonAsync<JsonElement>(
