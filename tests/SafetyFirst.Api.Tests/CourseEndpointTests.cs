@@ -13,7 +13,7 @@ public sealed class CourseEndpointTests
     {
         await using var fixture = await ApiTestHost.StartAsync();
         var client = fixture.Client;
-        var (moderator, _) = await fixture.AddManagerAsync();
+        var (moderator, school) = await fixture.AddManagerAsync();
         var course = await fixture.AddCourseAsync("Shared");
         var extra = await fixture.AddCourseAsync("Extra");
         var one = await fixture.InviteTeacherAsync(moderator);
@@ -36,6 +36,7 @@ public sealed class CourseEndpointTests
         var teachers = await client.GetFromJsonAsync<JsonElement>(courseTeachers);
         Assert.Equal(2, teachers.EnumerateArray().Count(row => row.GetProperty("assigned").GetBoolean()));
 
+        var ownedClasses = new Dictionary<string, Guid>();
         foreach (var teacher in new[] { one, two })
         {
             fixture.SignIn(teacher);
@@ -44,13 +45,47 @@ public sealed class CourseEndpointTests
             var created = await client.PostAsJsonAsync("/api/classes",
                 new { courseId = course, startsOn = ApiTestHost.Today, endsOn = ApiTestHost.Today.AddDays(1) });
             Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+            ownedClasses.Add(teacher, (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
         }
         foreach (var teacher in new[] { one, two })
         {
             fixture.SignIn(teacher);
             var classes = await client.GetFromJsonAsync<JsonElement>("/api/classes");
-            Assert.Single(classes.EnumerateArray());
+            Assert.Equal(ownedClasses[teacher], Assert.Single(classes.EnumerateArray()).GetProperty("id").GetGuid());
+            var otherId = ownedClasses[teacher == one ? two : one];
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/classes/{otherId}/archive", null)).StatusCode);
         }
+        fixture.SignIn(one);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/classes/{ownedClasses[one]}/archive", null)).StatusCode);
+        fixture.SignIn(two);
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/classes?archived=true")).EnumerateArray());
+        fixture.SignIn(one);
+        var archived = (await client.GetFromJsonAsync<JsonElement>("/api/classes?archived=true")).EnumerateArray();
+        Assert.Equal(ownedClasses[one], Assert.Single(archived).GetProperty("id").GetGuid());
+
+        var student = await fixture.AddStudentAsync(school, "Synthetic student");
+        var studentId = (await client.GetFromJsonAsync<JsonElement>("/api/account")).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/courses")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/organization/members")).StatusCode);
+        fixture.SignIn(moderator);
+        var classInput = new { courseId = course, startsOn = ApiTestHost.Today, endsOn = ApiTestHost.Today.AddDays(1) };
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/classes", classInput)).StatusCode);
+        const string status = "/api/organization/members/status";
+        var members = new[] { firstId, studentId };
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(status, new { userIds = members, disabled = true })).StatusCode);
+        fixture.SignIn(one);
+        Assert.Equal("teacherSuspended", (await client.GetFromJsonAsync<JsonElement>("/api/account")).GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/courses")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/classes?archived=true")).StatusCode);
+        fixture.SignIn(student);
+        Assert.Equal("studentSuspended", (await client.GetFromJsonAsync<JsonElement>("/api/account")).GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/classes")).StatusCode);
+        fixture.SignIn(moderator);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(status, new { userIds = members, disabled = false })).StatusCode);
+        fixture.SignIn(one);
+        Assert.Equal(course, Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/courses")).EnumerateArray()).GetProperty("id").GetGuid());
+        fixture.SignIn(student);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/classes")).StatusCode);
     }
 
     [LocalPostgresFact]
