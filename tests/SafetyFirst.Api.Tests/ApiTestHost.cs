@@ -36,7 +36,7 @@ internal sealed class ApiTestHost(
     public TestUserInfoHandler UserInfo { get; } = userInfo;
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
 
-    public static async Task<ApiTestHost> StartAsync(string webOrigin = "https://web.example.test", string environment = "Testing", string fromEmail = "school@example.test")
+    public static async Task<ApiTestHost> StartAsync(string webOrigin = "https://web.example.test", string environment = "Testing", string fromEmail = "school@example.test", string? invitationTemplateId = null)
     {
         var port = ushort.Parse(Environment.GetEnvironmentVariable(LocalPostgresFactAttribute.PortVariable)!);
         var connection = $"Host=127.0.0.1;Port={port};Database=safetyfirst_test;Username=safetyfirst_test;Password=safetyfirst_test";
@@ -55,6 +55,7 @@ internal sealed class ApiTestHost(
         {
             ["AndroidOAuth:Resource"] = "https://api.example.test", ["AndroidOAuth:ClientId"] = "mobile-fixture",
             ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = fromEmail, ["WebOrigin"] = webOrigin,
+            ["RESEND_INVITATION_TEMPLATE_ID"] = invitationTemplateId,
             ["PlatformAdministration:SuperadminSubjects:0"] = "platform-admin-fixture",
             ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = Issuer + "/test/auth"
         });
@@ -237,15 +238,17 @@ internal sealed class ApiTestHost(
         public string? Recipient { get; private set; }
         public string? Html { get; private set; }
         public JsonElement? Logo { get; private set; }
+        public JsonElement? Template { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Assert.Equal("https://api.resend.com/emails", request.RequestUri!.ToString());
             Assert.Equal("fixture", request.Headers.Authorization!.Parameter);
             var message = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
-            Html = message.GetProperty("html").GetString();
+            Html = message.TryGetProperty("html", out var html) ? html.GetString() : null;
+            Template = message.TryGetProperty("template", out var template) ? template : null;
             Logo = message.TryGetProperty("attachments", out var attachments) ? attachments[0] : null;
             Recipient = message.GetProperty("to")[0].GetString();
-            Code = message.GetProperty("text").GetString()!.Split("#token=").ElementAtOrDefault(1);
+            Code = message.TryGetProperty("text", out var text) ? text.GetString()?.Split("#token=").ElementAtOrDefault(1) : null;
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
     }

@@ -12,6 +12,26 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Configured_invitation_template_receives_variables_and_logo()
+    {
+        await using var fixture = await ApiTestHost.StartAsync(invitationTemplateId: "staff-invitation");
+        var (manager, _) = await fixture.AddManagerAsync();
+        fixture.SignIn(manager);
+        var result = await fixture.Client.PostAsJsonAsync("/api/organization/invitations",
+            new { email = "teacher@example.test" });
+
+        Assert.Equal(HttpStatusCode.Accepted, result.StatusCode);
+        Assert.Null(fixture.Delivery.Html);
+        var template = fixture.Delivery.Template!.Value;
+        Assert.Equal("staff-invitation", template.GetProperty("id").GetString());
+        var variables = template.GetProperty("variables");
+        Assert.Equal("Campus", variables.GetProperty("ORGANIZATION_NAME").GetString());
+        Assert.Equal("teacher", variables.GetProperty("INVITATION_ROLE").GetString());
+        Assert.StartsWith("https://web.example.test/invite#token=", variables.GetProperty("INVITATION_URL").GetString());
+        Assert.Equal("safety-first-logo", fixture.Delivery.Logo?.GetProperty("content_id").GetString());
+    }
+
+    [LocalPostgresFact]
     public async Task Invitation_preview_prefills_only_for_a_valid_link_and_email_embeds_the_logo()
     {
         await using var fixture = await ApiTestHost.StartAsync("http://localhost:5173", "Development");

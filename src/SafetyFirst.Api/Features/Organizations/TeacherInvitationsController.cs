@@ -142,10 +142,11 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         var school = System.Net.WebUtility.HtmlEncode(organizationName);
         var role = isManager ? "organization manager" : "teacher";
         var inviteUrl = System.Net.WebUtility.HtmlEncode(link.AbsoluteUri);
-        request.Content = JsonContent.Create(new
+        var subject = $"Safety First {role} invitation";
+        var templateId = config["RESEND_INVITATION_TEMPLATE_ID"]?.Trim();
+        request.Content = string.IsNullOrEmpty(templateId) ? JsonContent.Create(new
         {
-            from, to = new[] { invitation.Email },
-            subject = $"Safety First {role} invitation",
+            from, to = new[] { invitation.Email }, subject,
             text = $"You have been invited to join {organizationName} as a {role}. Set up or sign in with this email address and accept within three days: {link}",
             attachments = new[] { SchoolEmail.InlineLogo },
             html = $"""
@@ -158,6 +159,20 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
                   </div>
                 </div>
                 """
+        }) : JsonContent.Create(new
+        {
+            from, to = new[] { invitation.Email }, subject,
+            attachments = new[] { SchoolEmail.InlineLogo },
+            template = new
+            {
+                id = templateId,
+                variables = new Dictionary<string, string>
+                {
+                    ["ORGANIZATION_NAME"] = school,
+                    ["INVITATION_ROLE"] = role,
+                    ["INVITATION_URL"] = link.AbsoluteUri
+                }
+            }
         });
         try
         {
