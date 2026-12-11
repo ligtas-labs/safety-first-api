@@ -9,6 +9,51 @@ namespace SafetyFirst.Api.Tests;
 public sealed class CourseEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Course_and_bulk_assignments_allow_shared_courses_with_private_class_lists()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var client = fixture.Client;
+        var (moderator, _) = await fixture.AddManagerAsync();
+        var course = await fixture.AddCourseAsync("Shared");
+        var extra = await fixture.AddCourseAsync("Extra");
+        var one = await fixture.InviteTeacherAsync(moderator);
+        fixture.SignIn(one);
+        var firstId = (await client.GetFromJsonAsync<JsonElement>("/api/account")).GetProperty("id").GetGuid();
+        var two = await fixture.InviteTeacherAsync(moderator);
+        fixture.SignIn(two);
+        var secondId = (await client.GetFromJsonAsync<JsonElement>("/api/account")).GetProperty("id").GetGuid();
+        var courseTeachers = $"/api/courses/{course}/teachers";
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(courseTeachers)).StatusCode);
+
+        fixture.SignIn(moderator);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(courseTeachers,
+            new { teacherIds = new[] { firstId } })).StatusCode);
+        const string bulk = "/api/organization/members/course-assignments";
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(bulk,
+            new { teacherIds = new[] { firstId, Guid.NewGuid() }, courseIds = new[] { extra } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(bulk,
+            new { teacherIds = new[] { firstId, secondId }, courseIds = new[] { course } })).StatusCode);
+        var teachers = await client.GetFromJsonAsync<JsonElement>(courseTeachers);
+        Assert.Equal(2, teachers.EnumerateArray().Count(row => row.GetProperty("assigned").GetBoolean()));
+
+        foreach (var teacher in new[] { one, two })
+        {
+            fixture.SignIn(teacher);
+            var assigned = await client.GetFromJsonAsync<JsonElement>("/api/courses");
+            Assert.Equal(course, Assert.Single(assigned.EnumerateArray()).GetProperty("id").GetGuid());
+            var created = await client.PostAsJsonAsync("/api/classes",
+                new { courseId = course, startsOn = ApiTestHost.Today, endsOn = ApiTestHost.Today.AddDays(1) });
+            Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        }
+        foreach (var teacher in new[] { one, two })
+        {
+            fixture.SignIn(teacher);
+            var classes = await client.GetFromJsonAsync<JsonElement>("/api/classes");
+            Assert.Single(classes.EnumerateArray());
+        }
+    }
+
+    [LocalPostgresFact]
     public async Task Managers_assign_only_school_courses_and_teachers_can_only_create_assigned_classes()
     {
         await using var fixture = await ApiTestHost.StartAsync();

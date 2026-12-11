@@ -15,7 +15,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct, [FromQuery] bool includeUnpublished = false)
     {
-        var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher" || (m.IsManager && m.User.Role == "organization_moderator"), ct);
         if (membership is null) return Forbid();
 
         var canViewUnpublished = includeUnpublished && membership.IsManager;
@@ -27,7 +27,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
 
     [HttpGet("catalog")]
     [EndpointSummary("List an offset page of organization courses")]
-    [EndpointDescription("Courses are sorted by title, code, and ID. Managers see organization courses. Teachers see their assigned courses. Active class counts cover the school for managers and personal offerings for teachers.")]
+    [EndpointDescription("Courses are sorted by title, code, and ID. Moderators see organization courses. Teachers see their assigned courses. Active class counts cover the school for moderators and personal offerings for teachers.")]
     [ProducesResponseType<CourseCatalogPage>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType(401)]
@@ -41,7 +41,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         [FromQuery, RegularExpression("^(asc|desc)$")] string direction = "asc",
         [FromQuery] bool unpublished = false)
     {
-        var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher", ct);
+        var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher" || (m.IsManager && m.User.Role == "organization_moderator"), ct);
         if (membership is null) return Forbid();
 
         if (unpublished && !membership.IsManager) return Forbid();
@@ -85,7 +85,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(CourseDetails input, CancellationToken ct)
     {
-        var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher" && m.IsManager, ct);
+        var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "organization_moderator" && m.IsManager, ct);
         if (membership is null) return Forbid();
 
         var course = new Course
@@ -117,7 +117,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
     public async Task<IActionResult> Update(Guid courseId, CourseDetails input, CancellationToken ct)
     {
         var manager = await db.CallerMembership(User)
-            .SingleOrDefaultAsync(m => m.IsManager && m.User.Role == "teacher", ct);
+            .SingleOrDefaultAsync(m => m.IsManager && m.User.Role == "organization_moderator", ct);
         if (manager is null) return Forbid();
 
         var course = await db.Set<Course>().SingleOrDefaultAsync(
@@ -161,7 +161,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
     private async Task<IActionResult> SetPublished(Guid courseId, bool published, CancellationToken ct)
     {
         var manager = await db.CallerMembership(User)
-            .SingleOrDefaultAsync(m => m.IsManager && m.User.Role == "teacher", ct);
+            .SingleOrDefaultAsync(m => m.IsManager && m.User.Role == "organization_moderator", ct);
         if (manager is null) return Forbid();
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

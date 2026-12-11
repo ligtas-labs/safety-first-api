@@ -37,6 +37,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
                     where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && e.Status == "approved"
                     orderby m.User.DisplayName, e.Id
                     select new EnrollmentPerson(e.Id, m.User.DisplayName)).ToList())).ToListAsync(ct));
+        if (member.User.Role != "student") return Forbid();
         return Ok(await (from c in classes join e in db.Set<Enrollment>() on c.Id equals e.ClassId
             join teacher in db.Set<UserAccount>() on c.TeacherId equals teacher.Id
             where e.StudentId == member.UserId && (!(archived || enrolledOnly) || e.Status == "approved")

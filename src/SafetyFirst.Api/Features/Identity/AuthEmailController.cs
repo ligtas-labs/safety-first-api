@@ -67,7 +67,8 @@ public sealed class AuthEmailController(IOptionsMonitor<JwtBearerOptions> authen
             var type = message.GetProperty("event_type").GetString();
             var recipient = message.GetProperty("user").GetProperty("email").GetString();
             var eventId = message.GetProperty("event_id").GetString();
-            if (string.IsNullOrWhiteSpace(recipient) || string.IsNullOrWhiteSpace(eventId) || eventId.Length > 128) return BadRequest();
+            if (recipient is null || !SchoolEmail.IsRecipientAddress(recipient)
+                || string.IsNullOrWhiteSpace(eventId) || eventId.Length > 128) return BadRequest();
             email = type switch
             {
                 "send.otp" when data.GetProperty("otp_code").GetString() is { Length: 6 } code

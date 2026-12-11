@@ -10,7 +10,7 @@ namespace SafetyFirst.Api.Features.Organizations;
 public sealed class OrganizationMembersController(SafetyFirstDbContext db) : ControllerBase
 {
     private IQueryable<OrganizationMembership> Managers => db.CallerMembership(User)
-        .Where(m => m.IsManager && m.User.Role == "teacher");
+        .Where(m => m.IsManager && m.User.Role == "organization_moderator");
 
     private IQueryable<OrganizationMembership> SchoolMembers => db.Memberships.Where(m =>
         Managers.Any(manager => manager.OrganizationId == m.OrganizationId));

@@ -11,7 +11,7 @@ namespace SafetyFirst.Api.Features.Organizations;
 public sealed class TeacherRequestsController(SafetyFirstDbContext db, IHttpClientFactory http, IConfiguration config, ILogger<TeacherRequestsController> logger) : ControllerBase
 {
     private IQueryable<OrganizationMembership> Managers => db.CallerMembership(User)
-        .Where(m => m.IsManager && m.User.Role == "teacher");
+        .Where(m => m.IsManager && m.User.Role == "organization_moderator");
 
     [HttpGet("mine")]
     public async Task<IActionResult> Mine(CancellationToken ct)
@@ -46,7 +46,7 @@ public sealed class TeacherRequestsController(SafetyFirstDbContext db, IHttpClie
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex)) { return Conflict(); }
         var recipients = await db.Memberships.Where(m => m.OrganizationId == input.OrganizationId && m.IsManager
-                && m.SuspendedAt == null && m.User.DisabledAt == null && m.User.Role == "teacher")
+                && m.SuspendedAt == null && m.User.DisabledAt == null && m.User.Role == "organization_moderator")
             .OrderBy(m => m.UserId).Select(m => m.User.Email).ToArrayAsync(ct);
         await SchoolEmail.NotifyRequest(http, config, recipients, input.OrganizationId, user.Id, logger, ct);
         return Accepted();

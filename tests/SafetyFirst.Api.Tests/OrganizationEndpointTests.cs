@@ -14,7 +14,7 @@ public sealed class OrganizationEndpointTests
     [LocalPostgresFact]
     public async Task Configured_invitation_template_receives_variables_and_logo()
     {
-        await using var fixture = await ApiTestHost.StartAsync(invitationTemplateId: "staff-invitation");
+        await using var fixture = await ApiTestHost.StartAsync(invitationTemplateId: "account-invitation");
         var (manager, _) = await fixture.AddManagerAsync();
         fixture.SignIn(manager);
         var result = await fixture.Client.PostAsJsonAsync("/api/organization/invitations",
@@ -23,12 +23,20 @@ public sealed class OrganizationEndpointTests
         Assert.Equal(HttpStatusCode.Accepted, result.StatusCode);
         Assert.Null(fixture.Delivery.Html);
         var template = fixture.Delivery.Template!.Value;
-        Assert.Equal("staff-invitation", template.GetProperty("id").GetString());
+        Assert.Equal("account-invitation", template.GetProperty("id").GetString());
         var variables = template.GetProperty("variables");
         Assert.Equal("Campus", variables.GetProperty("ORGANIZATION_NAME").GetString());
-        Assert.Equal("teacher", variables.GetProperty("INVITATION_ROLE").GetString());
+        Assert.Equal("Teacher", variables.GetProperty("INVITATION_ROLE").GetString());
         Assert.StartsWith("https://web.example.test/invite#token=", variables.GetProperty("INVITATION_URL").GetString());
         Assert.Equal("safety-first-logo", fixture.Delivery.Logo?.GetProperty("content_id").GetString());
+
+        var school = await fixture.AddOrganizationAsync();
+        fixture.SignIn("platform-admin-fixture");
+        Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(
+            $"/api/organization/{school}/manager-invitations", new { email = "moderator@example.test" })).StatusCode);
+        template = fixture.Delivery.Template!.Value;
+        Assert.Equal("account-invitation", template.GetProperty("id").GetString());
+        Assert.Equal("Organization Moderator", template.GetProperty("variables").GetProperty("INVITATION_ROLE").GetString());
     }
 
     [LocalPostgresFact]
@@ -52,7 +60,7 @@ public sealed class OrganizationEndpointTests
         Assert.True(response.Headers.CacheControl?.NoStore);
         var details = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(email, details.GetProperty("email").GetString());
-        Assert.Equal("teacher", details.GetProperty("role").GetString());
+        Assert.Equal("Teacher", details.GetProperty("role").GetString());
         Assert.False(details.GetProperty("accepted").GetBoolean());
         Assert.Equal(HttpStatusCode.NotFound, (await fixture.Client.PostAsJsonAsync(preview, new { token = new string('0', 64) })).StatusCode);
         const string accept = "/api/organization/invitations/accept";
@@ -265,6 +273,30 @@ public sealed class OrganizationEndpointTests
     }
 
     [LocalPostgresFact]
+    public async Task Teacher_reinvites_count_once_and_acceptance_clears_the_pending_count()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var client = fixture.Client;
+        var (moderator, _) = await fixture.AddManagerAsync();
+        var invitee = Guid.NewGuid().ToString();
+        var address = new { email = invitee + "@example.test" };
+        const string path = "/api/organization/invitations";
+        const string activity = "/api/organization/activity";
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync(path, address)).StatusCode);
+        var original = fixture.Delivery.Code;
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync(path,
+            new { email = address.email.ToUpperInvariant() })).StatusCode);
+        var latest = fixture.Delivery.Code;
+        Assert.Equal(1, (await client.GetFromJsonAsync<JsonElement>(activity)).GetProperty("pendingInvitations").GetInt32());
+        fixture.SignIn(invitee);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path + "/accept", new { token = original })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(path + "/accept", new { token = latest })).StatusCode);
+        fixture.SignIn(moderator);
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>(activity)).GetProperty("pendingInvitations").GetInt32());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(path, address)).StatusCode);
+    }
+
+    [LocalPostgresFact]
     public async Task Manager_replacement_revokes_old_link_and_grants_access_to_verified_invitee()
     {
         await using var fixture = await ApiTestHost.StartAsync();
@@ -298,6 +330,9 @@ public sealed class OrganizationEndpointTests
             Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PostAsJsonAsync(
                 "/api/organization/invitations/accept", new { token = replacement })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await fixture.Client.GetAsync("/api/organization/directory")).StatusCode);
+        var account = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/account");
+        Assert.Equal("organization_moderator", account.GetProperty("role").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync("/api/classes")).StatusCode);
     }
 
     [LocalPostgresFact]

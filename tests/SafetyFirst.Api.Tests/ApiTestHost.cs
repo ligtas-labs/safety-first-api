@@ -149,6 +149,7 @@ internal sealed class ApiTestHost(
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
         var user = await db.Set<SafetyFirst.Api.Features.Identity.UserAccount>().SingleAsync(u => u.NeonAuthSubject == manager);
+        user.Role = "organization_moderator";
         db.Memberships.Add(new OrganizationMembership { UserId = user.Id, OrganizationId = organizationId, IsManager = true });
         await db.SaveChangesAsync();
         SignIn(manager);

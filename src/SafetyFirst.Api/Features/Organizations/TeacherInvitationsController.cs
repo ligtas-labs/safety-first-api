@@ -27,7 +27,7 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
     [ProducesResponseType(503)]
     public async Task<IActionResult> Invite(InvitationAddress input, CancellationToken ct)
     {
-        var manager = await db.CallerMembership(User).Where(m => m.IsManager && m.User.Role == "teacher")
+        var manager = await db.CallerMembership(User).Where(m => m.IsManager && m.User.Role == "organization_moderator")
             .Select(m => new { m.OrganizationId, m.Organization.Name }).SingleOrDefaultAsync(ct);
         if (manager is null) return Forbid();
         return await Send(manager.OrganizationId, manager.Name, input.Email, false, ct);
@@ -117,21 +117,32 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
             || !Uri.TryCreate(config["WebOrigin"], UriKind.Absolute, out var origin) || (origin.Scheme != Uri.UriSchemeHttps
                 && !(environment.IsDevelopment() && origin.Scheme == Uri.UriSchemeHttp && origin.IsLoopback)))
             return Problem(statusCode: 503, detail: "Invitation email is unavailable because the mail service or invitation URL is not configured.");
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+        if (!SchoolEmail.IsRecipientAddress(normalizedEmail))
+            return BadRequest(new ValidationProblemDetails(new Dictionary<string, string[]>
+            {
+                [nameof(InvitationAddress.Email)] = ["Enter a valid email address."]
+            }));
+
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var invitation = new TeacherInvitation { OrganizationId = organizationId, IsManager = isManager,
-            Email = email.Trim().ToLowerInvariant(), TokenHash = Hash(token), ExpiresAt = DateTimeOffset.UtcNow.AddDays(3) };
+            Email = normalizedEmail, TokenHash = Hash(token), ExpiresAt = DateTimeOffset.UtcNow.AddDays(3) };
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (isManager)
-        {
-            // Serialize replacements for this school and confirm it is still open.
-            var active = await db.Organizations.Where(o => o.Id == organizationId && o.DisabledAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Name, o => o.Name), ct);
-            if (active == 0) return NotFound();
-            var now = DateTimeOffset.UtcNow;
-            await db.TeacherInvitations.Where(i => i.IsManager && i.OrganizationId == organizationId
-                && i.Email == invitation.Email && i.AcceptedAt == null && i.RevokedAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), ct);
-        }
+        // Lock the school while replacing invitations or accepting membership.
+        var active = await db.Organizations.Where(o => o.Id == organizationId && o.DisabledAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(o => o.Name, o => o.Name), ct);
+        if (active == 0) return NotFound();
+        if (await db.Memberships.AnyAsync(m => m.OrganizationId == organizationId
+            && (isManager && m.IsManager || m.User.Email.ToLower() == normalizedEmail
+                && (!isManager || m.IsManager)), ct))
+            return Problem(statusCode: 409, detail: isManager
+                ? "This organization already has a moderator."
+                : "This email already belongs to a member of this organization.");
+
+        var now = DateTimeOffset.UtcNow;
+        await db.TeacherInvitations.Where(i => i.IsManager == isManager && i.OrganizationId == organizationId
+            && i.Email.ToLower() == normalizedEmail && i.AcceptedAt == null && i.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(i => i.RevokedAt, now), ct);
         db.Add(invitation);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -140,7 +151,7 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         request.Headers.Add("Idempotency-Key", invitation.Id.ToString());
         var school = System.Net.WebUtility.HtmlEncode(organizationName);
-        var role = isManager ? "organization manager" : "teacher";
+        var role = isManager ? "Organization Moderator" : "Teacher";
         var inviteUrl = System.Net.WebUtility.HtmlEncode(link.AbsoluteUri);
         var subject = $"Safety First {role} invitation";
         var templateId = config["RESEND_INVITATION_TEMPLATE_ID"]?.Trim();
@@ -206,7 +217,7 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
             {
                 i.Email,
                 OrganizationName = i.Organization.Name,
-                Role = i.IsManager ? "organization manager" : "teacher",
+                Role = i.IsManager ? "Organization Moderator" : "Teacher",
                 Accepted = i.AcceptedAt != null
             })
             .SingleOrDefaultAsync(ct);
@@ -227,18 +238,25 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         if (string.IsNullOrWhiteSpace(subject) || !bool.TryParse(User.FindFirst("emailVerified")?.Value, out var verified) || !verified) return Forbid();
         var email = User.FindFirst("email")?.Value;
         var digest = Hash(input.Token);
-        var invitation = await db.TeacherInvitations.SingleOrDefaultAsync(i => i.TokenHash == digest && i.Organization.DisabledAt == null, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var active = await db.Organizations.Where(o => o.DisabledAt == null
+            && db.TeacherInvitations.Any(i => i.OrganizationId == o.Id && i.TokenHash == digest))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(o => o.Name, o => o.Name), ct);
+        if (active == 0) return BadRequest();
+        var invitation = await db.TeacherInvitations.SingleOrDefaultAsync(i => i.TokenHash == digest, ct);
         if (invitation is null || !string.Equals(invitation.Email, email, StringComparison.OrdinalIgnoreCase))
             return BadRequest();
         var teacher = await db.Set<SafetyFirst.Api.Features.Identity.UserAccount>()
             .SingleOrDefaultAsync(u => u.NeonAuthSubject == subject, ct);
-        if (teacher is not null && (teacher.Role != "teacher" || teacher.DisabledAt != null)) return Forbid();
+        if (teacher is not null && (teacher.DisabledAt != null
+            || teacher.Role != "teacher" && (teacher.Role != "organization_moderator" || !invitation.IsManager)))
+            return Forbid();
         if (teacher is null)
         {
             teacher = new SafetyFirst.Api.Features.Identity.UserAccount
             {
                 Id = Guid.NewGuid(), NeonAuthSubject = subject, Email = invitation.Email,
-                Role = "teacher", DisplayName = invitation.Email.Split('@')[0]
+                Role = invitation.IsManager ? "organization_moderator" : "teacher", DisplayName = invitation.Email.Split('@')[0]
             };
             db.Add(teacher);
         }
@@ -249,23 +267,28 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         if (existing is not null && existing.OrganizationId != invitation.OrganizationId) return Conflict();
         if (existing is null)
             db.Memberships.Add(new OrganizationMembership { UserId = teacher.Id, OrganizationId = invitation.OrganizationId, IsManager = invitation.IsManager });
-        if (existing is not null && invitation.IsManager) existing.IsManager = true;
+        if (invitation.IsManager)
+        {
+            if (await db.Memberships.AnyAsync(m => m.OrganizationId == invitation.OrganizationId
+                && m.IsManager && m.UserId != teacher.Id, ct))
+                return Problem(statusCode: 409, detail: "This organization already has a moderator.");
+
+            teacher.Role = "organization_moderator";
+            if (existing is not null) existing.IsManager = true;
+        }
+        var now = DateTimeOffset.UtcNow;
+        await db.TeacherInvitations.Where(i => i.Id != invitation.Id && i.OrganizationId == invitation.OrganizationId
+            && i.IsManager == invitation.IsManager && i.AcceptedAt == null && i.RevokedAt == null
+            && (invitation.IsManager || i.Email.ToLower() == invitation.Email))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(i => i.RevokedAt, now), ct);
         invitation.AcceptedAt = DateTimeOffset.UtcNow;
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateConcurrencyException)
-        {
-            db.ChangeTracker.Clear();
-            return await db.TeacherInvitations.AnyAsync(i => i.Id == invitation.Id && i.AcceptedAt != null, ct)
-                ? NoContent() : Conflict();
-        }
+        catch (DbUpdateConcurrencyException) { return Conflict(); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            db.ChangeTracker.Clear();
-            if (await db.TeacherInvitations.AnyAsync(i => i.Id == invitation.Id && i.AcceptedAt != null, ct)
-                && await db.Memberships.AnyAsync(m => m.UserId == teacher.Id && m.OrganizationId == invitation.OrganizationId, ct))
-                return NoContent();
             return Conflict();
         }
+        await transaction.CommitAsync(ct);
         return NoContent();
     }
 
