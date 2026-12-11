@@ -10,7 +10,19 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  format:
+    name: Check C# formatting
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore SafetyFirst.slnx
+      - run: dotnet format whitespace SafetyFirst.slnx --exclude src/SafetyFirst.Api/Migrations/ --no-restore --verify-no-changes
+
   build:
+    needs: format
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.image.outputs.digest }}

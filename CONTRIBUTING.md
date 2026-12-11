@@ -57,6 +57,17 @@ Use PascalCase for C# types and methods, camelCase for locals and parameters, an
 
 Reference: [Maintainable .NET solution structure](https://dev.to/mashrulhaque/how-to-design-a-maintainable-net-solution-structure-for-growing-teams-284n).
 
+## C# formatting
+
+Use the .NET 10 SDK from the repository root. The root `.editorconfig` defines indentation, brace placement, and naming suggestions for editors. Run these commands to apply formatting and verify it locally:
+
+```sh
+dotnet format whitespace SafetyFirst.slnx --exclude src/SafetyFirst.Api/Migrations/
+dotnet format whitespace SafetyFirst.slnx --exclude src/SafetyFirst.Api/Migrations/ --verify-no-changes
+```
+
+The container workflow checks C# whitespace formatting before building the image. EF Core migration files are excluded. Review the diff before committing formatter changes.
+
 ## Pull request checklist
 
 - [ ] Summarize the observed behavior and applicable requirement IDs.
