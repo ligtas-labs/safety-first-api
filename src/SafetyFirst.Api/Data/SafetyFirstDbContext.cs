@@ -13,6 +13,10 @@ public sealed class SafetyFirstDbContext(DbContextOptions<SafetyFirstDbContext> 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Organization>().Property(o => o.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        modelBuilder.Entity<OrganizationMembership>().Property(m => m.JoinedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        modelBuilder.Entity<TeacherInvitation>().Property(i => i.SentAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        modelBuilder.Entity<TeacherJoinRequest>().Property(r => r.RequestedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         InitialSchema.Configure(modelBuilder);
     }
 }

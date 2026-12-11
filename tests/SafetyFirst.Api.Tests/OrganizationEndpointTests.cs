@@ -25,6 +25,7 @@ public sealed class OrganizationEndpointTests
         Assert.Equal("Teacher", item.GetProperty("managers")[0].GetProperty("name").GetString());
         Assert.Equal(1, item.GetProperty("activeTeachers").GetInt32());
         Assert.Equal(1, item.GetProperty("activeStudents").GetInt32());
+        Assert.True(item.GetProperty("createdAt").GetDateTimeOffset() > DateTimeOffset.UtcNow.AddMinutes(-5));
         var filtered = await fixture.Client.GetFromJsonAsync<JsonElement>(
             "/api/organization/catalog?search=clearly-missing-school&status=active");
         Assert.Equal(0, filtered.GetProperty("total").GetInt32());
@@ -52,8 +53,9 @@ public sealed class OrganizationEndpointTests
         Assert.Contains(members.GetProperty("items").EnumerateArray(), item =>
             item.GetProperty("displayName").GetString() == "Learner" && item.GetProperty("role").GetString() == "student");
         var filtered = await fixture.Client.GetFromJsonAsync<JsonElement>(
-            "/api/organization/members?search=learner&role=student&status=active");
+            "/api/organization/members?search=learner&role=student&status=active&sort=joined&direction=desc");
         Assert.Equal(1, filtered.GetProperty("total").GetInt32());
+        Assert.True(filtered.GetProperty("items")[0].GetProperty("joinedAt").GetDateTimeOffset() > DateTimeOffset.UtcNow.AddMinutes(-5));
         var before = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/activity");
         Assert.Equal(1, before.GetProperty("activeStudents").GetInt32());
         Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync(url, new { disabled = true })).StatusCode);
@@ -138,6 +140,7 @@ public sealed class OrganizationEndpointTests
         Assert.All(matches, i => Assert.Equal("Test school", i.GetProperty("organizationName").GetString()));
         Assert.Contains(matches, i => i.GetProperty("status").GetString() == "pending");
         Assert.Contains(matches, i => i.GetProperty("status").GetString() == "revoked");
+        Assert.All(matches, i => Assert.True(i.GetProperty("sentAt").GetDateTimeOffset() < i.GetProperty("expiresAt").GetDateTimeOffset()));
         var filtered = await fixture.Client.GetFromJsonAsync<JsonElement>(
             $"/api/organization/manager-invitations?search={invitee}&status=pending");
         Assert.Equal(1, filtered.GetProperty("total").GetInt32());

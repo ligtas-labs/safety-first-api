@@ -18,7 +18,7 @@ public sealed class TeacherRequestsController(SafetyFirstDbContext db, IHttpClie
     {
         var users = db.ActiveCaller(User).Where(u => u.Role == "teacher").Select(u => u.Id);
         return Ok(await db.TeacherJoinRequests.Where(r => users.Contains(r.UserId))
-            .Select(r => new { r.OrganizationId, name = r.Organization.Name, r.Status }).ToListAsync(ct));
+            .OrderByDescending(r => r.RequestedAt).ThenBy(r => r.OrganizationId).Select(r => new { r.OrganizationId, name = r.Organization.Name, r.Status, r.RequestedAt }).ToListAsync(ct));
     }
 
     [HttpPost]
@@ -58,7 +58,7 @@ public sealed class TeacherRequestsController(SafetyFirstDbContext db, IHttpClie
         var manager = await Managers.SingleOrDefaultAsync(ct);
         if (manager is null) return Forbid();
         return Ok(await db.TeacherJoinRequests.Where(r => r.OrganizationId == manager.OrganizationId)
-            .Select(r => new { r.UserId, r.User.DisplayName, r.User.Email, r.Status }).ToListAsync(ct));
+            .OrderByDescending(r => r.RequestedAt).ThenBy(r => r.UserId).Select(r => new { r.UserId, r.User.DisplayName, r.User.Email, r.Status, r.RequestedAt }).ToListAsync(ct));
     }
 
     [HttpPatch("{userId:guid}")]

@@ -27,7 +27,9 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
     public async Task<IActionResult> Catalog(CancellationToken ct,
         [FromQuery, Range(0, int.MaxValue)] int offset = 0, [FromQuery, Range(1, 50)] int limit = 10,
         [FromQuery, StringLength(160)] string? search = null,
-        [FromQuery, RegularExpression("^(active|disabled)$")] string? status = null)
+        [FromQuery, RegularExpression("^(active|disabled)$")] string? status = null,
+        [FromQuery, RegularExpression("^(name|created|status)$")] string sort = "name",
+        [FromQuery, RegularExpression("^(asc|desc)$")] string direction = "asc")
     {
         if (!User.IsSuperadmin(config)) return Forbid();
         var schools = db.Organizations.AsNoTracking();
@@ -39,10 +41,19 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
         if (status == "active") schools = schools.Where(o => o.DisabledAt == null);
         if (status == "disabled") schools = schools.Where(o => o.DisabledAt != null);
         var total = await schools.CountAsync(ct);
-        var items = await schools.OrderBy(o => o.Name).ThenBy(o => o.Id).Skip(offset).Take(limit)
+        var order = (sort, direction) switch
+        {
+            ("created", "asc") => schools.OrderBy(o => o.CreatedAt),
+            ("created", _) => schools.OrderByDescending(o => o.CreatedAt),
+            ("status", "asc") => schools.OrderBy(o => o.DisabledAt != null),
+            ("status", _) => schools.OrderByDescending(o => o.DisabledAt != null),
+            (_, "desc") => schools.OrderByDescending(o => o.Name),
+            _ => schools.OrderBy(o => o.Name)
+        };
+        var items = await order.ThenBy(o => o.Id).Skip(offset).Take(limit)
             .Select(o => new
             {
-                o.Id, o.Name, o.Description, o.DisabledAt,
+                o.Id, o.Name, o.Description, o.DisabledAt, o.CreatedAt,
                 activeTeachers = db.Memberships.Count(m => m.OrganizationId == o.Id && !m.IsManager
                     && m.User.Role == "teacher" && m.SuspendedAt == null && m.User.DisabledAt == null),
                 activeStudents = db.Memberships.Count(m => m.OrganizationId == o.Id

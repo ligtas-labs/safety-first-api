@@ -20,7 +20,9 @@ public sealed class OrganizationMembersController(SafetyFirstDbContext db) : Con
         [FromQuery, Range(0, int.MaxValue)] int offset = 0, [FromQuery, Range(1, 50)] int limit = 10,
         [FromQuery, StringLength(160)] string? search = null,
         [FromQuery, RegularExpression("^(teacher|student|manager)$")] string? role = null,
-        [FromQuery, RegularExpression("^(active|inactive)$")] string? status = null)
+        [FromQuery, RegularExpression("^(active|inactive)$")] string? status = null,
+        [FromQuery, RegularExpression("^(name|joined|role|status)$")] string sort = "name",
+        [FromQuery, RegularExpression("^(asc|desc)$")] string direction = "asc")
     {
         if (!await Managers.AnyAsync(ct)) return Forbid();
         var members = SchoolMembers.Where(m => m.User.Role == "teacher" || m.User.Role == "student");
@@ -35,10 +37,21 @@ public sealed class OrganizationMembersController(SafetyFirstDbContext db) : Con
         if (status == "active") members = members.Where(m => m.SuspendedAt == null && m.User.DisabledAt == null);
         if (status == "inactive") members = members.Where(m => m.SuspendedAt != null || m.User.DisabledAt != null);
         var total = await members.CountAsync(ct);
-        var items = await members.OrderBy(m => m.User.DisplayName).ThenBy(m => m.UserId).Skip(offset).Take(limit)
+        var order = (sort, direction) switch
+        {
+            ("joined", "asc") => members.OrderBy(m => m.JoinedAt),
+            ("joined", _) => members.OrderByDescending(m => m.JoinedAt),
+            ("role", "asc") => members.OrderBy(m => m.IsManager ? "manager" : m.User.Role),
+            ("role", _) => members.OrderByDescending(m => m.IsManager ? "manager" : m.User.Role),
+            ("status", "asc") => members.OrderBy(m => m.SuspendedAt != null || m.User.DisabledAt != null),
+            ("status", _) => members.OrderByDescending(m => m.SuspendedAt != null || m.User.DisabledAt != null),
+            (_, "desc") => members.OrderByDescending(m => m.User.DisplayName),
+            _ => members.OrderBy(m => m.User.DisplayName)
+        };
+        var items = await order.ThenBy(m => m.UserId).Skip(offset).Take(limit)
             .Select(m => new
             {
-                id = m.UserId, m.User.DisplayName, m.User.Email, m.User.Role, m.IsManager,
+                id = m.UserId, m.User.DisplayName, m.User.Email, m.User.Role, m.IsManager, m.JoinedAt,
                 suspended = m.SuspendedAt != null, disabled = m.User.DisabledAt != null
             }).ToListAsync(ct);
         return Ok(new { items, total, offset, limit });

@@ -67,10 +67,10 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
             _ => invitations
         };
         var total = await invitations.CountAsync(ct);
-        var items = await invitations.OrderByDescending(i => i.ExpiresAt).ThenBy(i => i.Id)
+        var items = await invitations.OrderByDescending(i => i.SentAt).ThenBy(i => i.Id)
             .Skip(offset).Take(limit).Select(i => new
             {
-                i.Id, i.Email, i.ExpiresAt, i.OrganizationId,
+                i.Id, i.Email, i.SentAt, i.ExpiresAt, i.OrganizationId,
                 organizationName = i.Organization.Name,
                 organizationDisabled = i.Organization.DisabledAt != null,
                 deliveryFailed = i.DeliveryFailedAt != null,
@@ -86,9 +86,9 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         if (!User.IsSuperadmin(config)) return Forbid();
         var now = DateTimeOffset.UtcNow;
         return Ok(await db.TeacherInvitations.Where(i => i.OrganizationId == id && i.IsManager)
-            .OrderByDescending(i => i.ExpiresAt).Select(i => new
+            .OrderByDescending(i => i.SentAt).Select(i => new
             {
-                i.Id, i.Email, i.ExpiresAt, deliveryFailed = i.DeliveryFailedAt != null,
+                i.Id, i.Email, i.SentAt, i.ExpiresAt, deliveryFailed = i.DeliveryFailedAt != null,
                 status = i.AcceptedAt != null ? "accepted" : i.RevokedAt != null ? "revoked"
                     : i.ExpiresAt <= now ? "expired" : "pending"
             }).ToListAsync(ct));
