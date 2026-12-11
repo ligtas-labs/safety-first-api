@@ -146,13 +146,14 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         {
             from, to = new[] { invitation.Email },
             subject = $"Safety First {role} invitation",
-            text = $"You have been invited to join {organizationName} as a {role}. Sign in with this email address and accept within three days: {link}",
+            text = $"You have been invited to join {organizationName} as a {role}. Set up or sign in with this email address and accept within three days: {link}",
+            attachments = new[] { SchoolEmail.InlineLogo },
             html = $"""
                 <div style="max-width:560px;margin:auto;font-family:Arial,sans-serif;color:#171d27">
-                  {SchoolEmail.Header(origin)}
+                  {SchoolEmail.InlineHeader()}
                   <div style="padding:20px;border:1px solid #e4e7eb">
                     <h1 style="font-size:24px">Join {school} as a {role}</h1>
-                    <p>Sign in with the email address that received this invitation. The link expires in three days.</p>
+                    <p>Set up or sign in with the email address that received this invitation. The link expires in three days.</p>
                     <a href="{inviteUrl}" style="display:inline-block;background:#1745ce;color:white;padding:12px 18px;text-decoration:none">Accept invitation</a>
                   </div>
                 </div>
@@ -174,6 +175,27 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         invitation.DeliveryFailedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         return Problem(statusCode: 503, detail: "The email provider could not deliver the invitation. Try sending it again.");
+    }
+
+    [AllowAnonymous]
+    [HttpPost("preview")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Preview(InvitationCode input, CancellationToken ct)
+    {
+        var digest = Hash(input.Token);
+        var now = DateTimeOffset.UtcNow;
+        var preview = await db.TeacherInvitations.AsNoTracking()
+            .Where(i => i.TokenHash == digest && i.Organization.DisabledAt == null && i.RevokedAt == null
+                && i.ExpiresAt > now)
+            .Select(i => new
+            {
+                i.Email,
+                OrganizationName = i.Organization.Name,
+                Role = i.IsManager ? "organization manager" : "teacher",
+                Accepted = i.AcceptedAt != null
+            })
+            .SingleOrDefaultAsync(ct);
+        return preview is null ? NotFound() : Ok(preview);
     }
 
     [HttpPost("accept")]

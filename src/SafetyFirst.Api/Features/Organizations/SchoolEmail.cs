@@ -6,8 +6,29 @@ namespace SafetyFirst.Api.Features.Organizations;
 
 internal static class SchoolEmail
 {
-    public static string Header(Uri origin) =>
-        $"""<div style="background:#171d27;color:#ffcf38;padding:20px;font: bold 18px Arial"><img src="{WebUtility.HtmlEncode(new Uri(origin, "/safety-first-icon.png").AbsoluteUri)}" alt="Safety First logo" width="36" height="36" style="vertical-align:middle;margin-right:10px">Safety First</div>""";
+    private const string LogoContentId = "safety-first-logo";
+    private static readonly Lazy<string> LogoContent = new(() =>
+    {
+        using var stream = typeof(SchoolEmail).Assembly.GetManifestResourceStream("SafetyFirst.EmailLogo")!;
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return Convert.ToBase64String(buffer.ToArray());
+    });
+
+    public static object InlineLogo => new
+    {
+        filename = "safety-first.png",
+        content = LogoContent.Value,
+        content_type = "image/png",
+        content_id = LogoContentId
+    };
+
+    public static string InlineHeader() => Header($"cid:{LogoContentId}");
+
+    public static string Header(Uri origin) => Header(new Uri(origin, "/safety-first-icon.png").AbsoluteUri);
+
+    private static string Header(string imageUrl) =>
+        $"""<div style="background:#171d27;color:#ffcf38;padding:20px;font:bold 18px Arial"><img src="{WebUtility.HtmlEncode(imageUrl)}" alt="" width="36" height="36" style="vertical-align:middle;margin-right:10px">Safety First</div>""";
 
     public static async Task NotifyRequest(
         IHttpClientFactory http, IConfiguration config, string[] recipients, Guid organizationId,

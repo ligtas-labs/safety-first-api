@@ -12,6 +12,38 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Invitation_preview_prefills_only_for_a_valid_link_and_email_embeds_the_logo()
+    {
+        await using var fixture = await ApiTestHost.StartAsync("http://localhost:5173", "Development");
+        var (manager, _) = await fixture.AddManagerAsync();
+        fixture.SignIn(manager);
+        const string email = "prefilled@example.test";
+        Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync("/api/organization/invitations", new { email })).StatusCode);
+        var token = fixture.Delivery.Code;
+        Assert.Contains("cid:safety-first-logo", fixture.Delivery.Html);
+        var logo = fixture.Delivery.Logo!.Value;
+        Assert.Equal("safety-first-logo", logo.GetProperty("content_id").GetString());
+        Assert.StartsWith("iVBORw0KGgo", logo.GetProperty("content").GetString());
+
+        fixture.Client.DefaultRequestHeaders.Authorization = null;
+        const string preview = "/api/organization/invitations/preview";
+        var response = await fixture.Client.PostAsJsonAsync(preview, new { token });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var details = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(email, details.GetProperty("email").GetString());
+        Assert.Equal("teacher", details.GetProperty("role").GetString());
+        Assert.False(details.GetProperty("accepted").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await fixture.Client.PostAsJsonAsync(preview, new { token = new string('0', 64) })).StatusCode);
+        const string accept = "/api/organization/invitations/accept";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await fixture.Client.PostAsJsonAsync(accept, new { token })).StatusCode);
+        fixture.Client.DefaultRequestHeaders.Authorization = new("Bearer", fixture.Token("prefilled", verified: false));
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.PostAsJsonAsync(accept, new { token })).StatusCode);
+        fixture.SignIn("prefilled");
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PostAsJsonAsync(accept, new { token })).StatusCode);
+    }
+
+    [LocalPostgresFact]
     public async Task Teacher_invitation_reports_an_invalid_sender_without_contacting_the_provider()
     {
         await using var fixture = await ApiTestHost.StartAsync(fromEmail: "mail.example.test");
@@ -166,14 +198,15 @@ public sealed class OrganizationEndpointTests
     [LocalPostgresFact]
     public async Task Signed_auth_email_is_branded_and_unsigned_requests_are_rejected()
     {
-        await using var fixture = await ApiTestHost.StartAsync();
+        await using var fixture = await ApiTestHost.StartAsync("http://localhost:5173", "Development");
         const string payload = """
             {"event_id":"fixture-otp","event_type":"send.otp","user":{"email":"otp@example.test"},"event_data":{"otp_code":"123456"}}
             """;
         using var request = fixture.AuthEmailWebhook(payload);
         Assert.Equal(HttpStatusCode.OK, (await fixture.Client.SendAsync(request)).StatusCode);
         Assert.Equal("otp@example.test", fixture.Delivery.Recipient);
-        Assert.Contains("safety-first-icon.png", fixture.Delivery.Html);
+        Assert.Contains("cid:safety-first-logo", fixture.Delivery.Html);
+        Assert.Equal("safety-first-logo", fixture.Delivery.Logo?.GetProperty("content_id").GetString());
         using var unsigned = new StringContent(payload, System.Text.Encoding.UTF8, "application/json");
         Assert.Equal(HttpStatusCode.Unauthorized, (await fixture.Client.PostAsync("/api/auth/email-webhook", unsigned)).StatusCode);
     }
@@ -265,6 +298,8 @@ public sealed class OrganizationEndpointTests
         var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
         await db.TeacherInvitations.Where(i => i.OrganizationId == school && i.Email == address.email)
             .ExecuteUpdateAsync(set => set.SetProperty(i => i.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+        Assert.Equal(HttpStatusCode.NotFound, (await fixture.Client.PostAsJsonAsync(
+            "/api/organization/invitations/preview", new { token = expiredToken })).StatusCode);
         var expired = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/manager-invitations?status=expired");
         Assert.Contains(expired.GetProperty("items").EnumerateArray(), item => item.GetProperty("email").GetString() == address.email);
         fixture.SignIn(invitee);

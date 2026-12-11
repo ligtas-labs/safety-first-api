@@ -236,12 +236,14 @@ internal sealed class ApiTestHost(
         public string? Code { get; private set; }
         public string? Recipient { get; private set; }
         public string? Html { get; private set; }
+        public JsonElement? Logo { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Assert.Equal("https://api.resend.com/emails", request.RequestUri!.ToString());
             Assert.Equal("fixture", request.Headers.Authorization!.Parameter);
             var message = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
             Html = message.GetProperty("html").GetString();
+            Logo = message.TryGetProperty("attachments", out var attachments) ? attachments[0] : null;
             Recipient = message.GetProperty("to")[0].GetString();
             Code = message.GetProperty("text").GetString()!.Split("#token=").ElementAtOrDefault(1);
             return new HttpResponseMessage(HttpStatusCode.OK);

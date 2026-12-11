@@ -87,8 +87,7 @@ public sealed class AuthEmailController(IOptionsMonitor<JwtBearerOptions> authen
 
         var apiKey = config["RESEND_API_KEY"];
         var from = config["RESEND_FROM_EMAIL"];
-        if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(from)
-            || !Uri.TryCreate(config["WebOrigin"], UriKind.Absolute, out var origin) || origin.Scheme != "https")
+        if (string.IsNullOrWhiteSpace(apiKey) || !System.Net.Mail.MailAddress.TryCreate(from, out _))
             return StatusCode(503);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
@@ -97,7 +96,8 @@ public sealed class AuthEmailController(IOptionsMonitor<JwtBearerOptions> authen
         request.Content = JsonContent.Create(new
         {
             from, to = new[] { email.Recipient }, subject = email.Subject,
-            text = email.Text, html = SchoolEmail.Header(origin) + email.Html
+            text = email.Text, html = SchoolEmail.InlineHeader() + email.Html,
+            attachments = new[] { SchoolEmail.InlineLogo }
         });
         try
         {
