@@ -12,6 +12,22 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Teacher_invitation_reports_an_invalid_sender_without_contacting_the_provider()
+    {
+        await using var fixture = await ApiTestHost.StartAsync(fromEmail: "mail.example.test");
+        var (manager, school) = await fixture.AddManagerAsync();
+        fixture.SignIn(manager);
+        var response = await fixture.Client.PostAsJsonAsync("/api/organization/invitations", new { email = "teacher@example.test" });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("verified Resend domain", problem.GetProperty("detail").GetString());
+        Assert.Null(fixture.Delivery.Recipient);
+        await using var scope = fixture.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+        Assert.False(await db.TeacherInvitations.AnyAsync(invite => invite.OrganizationId == school && !invite.IsManager));
+    }
+
+    [LocalPostgresFact]
     public async Task Teacher_invitation_accepts_loopback_http_only_in_development()
     {
         const string loopback = "http://localhost:5173";

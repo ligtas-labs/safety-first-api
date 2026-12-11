@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net.Http.Json;
+using System.Net.Mail;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -110,7 +111,9 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
     {
         var key = config["RESEND_API_KEY"];
         var from = config["RESEND_FROM_EMAIL"];
-        if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(from)
+        if (!MailAddress.TryCreate(from, out _))
+            return Problem(statusCode: 503, detail: "Invitation email is unavailable. Configure the sender as an email address on a verified Resend domain.");
+        if (string.IsNullOrWhiteSpace(key)
             || !Uri.TryCreate(config["WebOrigin"], UriKind.Absolute, out var origin) || (origin.Scheme != Uri.UriSchemeHttps
                 && !(environment.IsDevelopment() && origin.Scheme == Uri.UriSchemeHttp && origin.IsLoopback)))
             return Problem(statusCode: 503, detail: "Invitation email is unavailable because the mail service or invitation URL is not configured.");

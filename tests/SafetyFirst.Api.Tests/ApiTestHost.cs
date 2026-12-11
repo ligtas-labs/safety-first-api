@@ -36,7 +36,7 @@ internal sealed class ApiTestHost(
     public TestUserInfoHandler UserInfo { get; } = userInfo;
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
 
-    public static async Task<ApiTestHost> StartAsync(string webOrigin = "https://web.example.test", string environment = "Testing")
+    public static async Task<ApiTestHost> StartAsync(string webOrigin = "https://web.example.test", string environment = "Testing", string fromEmail = "school@example.test")
     {
         var port = ushort.Parse(Environment.GetEnvironmentVariable(LocalPostgresFactAttribute.PortVariable)!);
         var connection = $"Host=127.0.0.1;Port={port};Database=safetyfirst_test;Username=safetyfirst_test;Password=safetyfirst_test";
@@ -54,7 +54,7 @@ internal sealed class ApiTestHost(
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["AndroidOAuth:Resource"] = "https://api.example.test", ["AndroidOAuth:ClientId"] = "mobile-fixture",
-            ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = "school@example.test", ["WebOrigin"] = webOrigin,
+            ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = fromEmail, ["WebOrigin"] = webOrigin,
             ["PlatformAdministration:SuperadminSubjects:0"] = "platform-admin-fixture",
             ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = Issuer + "/test/auth"
         });
