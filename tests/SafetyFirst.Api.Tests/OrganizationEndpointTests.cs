@@ -70,6 +70,33 @@ public sealed class OrganizationEndpointTests
     }
 
     [LocalPostgresFact]
+    public async Task Bulk_member_access_rolls_back_when_any_member_is_outside_the_school()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var (manager, school) = await fixture.AddManagerAsync();
+        var externalSchool = await fixture.AddOrganizationAsync();
+        await fixture.AddStudentAsync(externalSchool, "Outside learner");
+        var externalId = (await fixture.Client.GetFromJsonAsync<JsonElement>("/api/account")).GetProperty("id").GetGuid();
+        await fixture.AddStudentAsync(school, "First learner");
+        var first = (await fixture.Client.GetFromJsonAsync<JsonElement>("/api/account")).GetProperty("id").GetGuid();
+        await fixture.AddStudentAsync(school, "Second learner");
+        var second = (await fixture.Client.GetFromJsonAsync<JsonElement>("/api/account")).GetProperty("id").GetGuid();
+
+        fixture.SignIn(manager);
+        const string url = "/api/organization/members/status";
+        var invalid = await fixture.Client.PatchAsJsonAsync(url, new { userIds = new[] { first, externalId }, disabled = true });
+        Assert.Equal(HttpStatusCode.Conflict, invalid.StatusCode);
+        var stillActive = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/members?role=student&status=active");
+        Assert.Equal(2, stillActive.GetProperty("total").GetInt32());
+
+        var validIds = new[] { first, second };
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync(url, new { userIds = validIds, disabled = true })).StatusCode);
+        var inactive = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/members?role=student&status=inactive");
+        Assert.Equal(2, inactive.GetProperty("total").GetInt32());
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync(url, new { userIds = validIds, disabled = false })).StatusCode);
+    }
+
+    [LocalPostgresFact]
     public async Task Signed_auth_email_is_branded_and_unsigned_requests_are_rejected()
     {
         await using var fixture = await ApiTestHost.StartAsync();

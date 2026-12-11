@@ -65,14 +65,38 @@ public sealed class OrganizationMembersController(SafetyFirstDbContext db) : Con
     public Task<IActionResult> SetTeacherStatus(Guid userId, OrganizationStatus input, CancellationToken ct) =>
         SetMemberStatus(userId, input, true, ct);
 
+    [HttpPatch("status")]
+    public async Task<IActionResult> SetStatuses(MemberStatusBatch input, CancellationToken ct)
+    {
+        if (!await Managers.AnyAsync(ct)) return Forbid();
+        var ids = input.UserIds.Distinct().ToArray();
+        if (ids.Length != input.UserIds.Length || ids.Contains(Guid.Empty))
+            return BadRequest("Select distinct school members.");
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var changed = await UpdateMemberStatus(ids, input.Disabled, false, ct);
+        if (changed != ids.Length)
+            return Problem(statusCode: 409, detail: "Some selected members are no longer available. No school access was changed.");
+
+        await transaction.CommitAsync(ct);
+        return NoContent();
+    }
+
     private async Task<IActionResult> SetMemberStatus(Guid userId, OrganizationStatus input, bool teacherOnly, CancellationToken ct)
     {
         if (!await Managers.AnyAsync(ct)) return Forbid();
-        var members = SchoolMembers.Where(m => m.UserId == userId && !m.IsManager && m.User.DisabledAt == null
-            && (m.User.Role == "teacher" || (!teacherOnly && m.User.Role == "student")));
-        var now = DateTimeOffset.UtcNow;
-        var changed = await members.ExecuteUpdateAsync(s => s.SetProperty(m => m.SuspendedAt,
-            m => input.Disabled ? m.SuspendedAt ?? now : null), ct);
+        var changed = await UpdateMemberStatus([userId], input.Disabled, teacherOnly, ct);
         return changed == 0 ? NotFound() : NoContent();
     }
+
+    private Task<int> UpdateMemberStatus(Guid[] userIds, bool disabled, bool teacherOnly, CancellationToken ct)
+    {
+        var members = SchoolMembers.Where(m => userIds.Contains(m.UserId) && !m.IsManager && m.User.DisabledAt == null
+            && (m.User.Role == "teacher" || (!teacherOnly && m.User.Role == "student")));
+        var now = DateTimeOffset.UtcNow;
+        return members.ExecuteUpdateAsync(s => s.SetProperty(m => m.SuspendedAt,
+            m => disabled ? m.SuspendedAt ?? now : null), ct);
+    }
 }
+
+public sealed record MemberStatusBatch([Required, MinLength(1), MaxLength(50)] Guid[] UserIds, bool Disabled);

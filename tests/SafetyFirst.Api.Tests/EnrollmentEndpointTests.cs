@@ -12,6 +12,41 @@ namespace SafetyFirst.Api.Tests;
 public sealed class EnrollmentEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Bulk_enrollment_decisions_roll_back_when_any_enrollment_is_ineligible()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var client = fixture.Client;
+        var (manager, school) = await fixture.AddManagerAsync();
+        var course = await fixture.AddCourseAsync("Batch decisions");
+        var teacher = await fixture.InviteTeacherAsync(manager);
+        fixture.SignIn(teacher);
+        var classroom = await fixture.AddClassAsync(course, ApiTestHost.Today, ApiTestHost.Today.AddDays(7));
+        var classId = classroom.GetProperty("id").GetGuid();
+        var code = classroom.GetProperty("joinCode").GetString();
+        foreach (var name in new[] { "First learner", "Second learner" })
+        {
+            await fixture.AddStudentAsync(school, name);
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/classes/join", new { code })).StatusCode);
+        }
+
+        fixture.SignIn(teacher);
+        var before = (await client.GetFromJsonAsync<JsonElement>("/api/classes"))[0];
+        var ids = before.GetProperty("requests").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToArray();
+        var url = $"/api/classes/{classId}/enrollments/batch";
+        var conflict = await client.PostAsJsonAsync(url, new { enrollmentIds = new[] { ids[0], Guid.NewGuid() }, action = "approve" });
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        var unchanged = (await client.GetFromJsonAsync<JsonElement>("/api/classes"))[0];
+        Assert.Equal(2, unchanged.GetProperty("requests").GetArrayLength());
+        Assert.Empty(unchanged.GetProperty("roster").EnumerateArray());
+
+        var success = await client.PostAsJsonAsync(url, new { enrollmentIds = ids, action = "approve" });
+        Assert.Equal(HttpStatusCode.NoContent, success.StatusCode);
+        var approved = (await client.GetFromJsonAsync<JsonElement>("/api/classes"))[0];
+        Assert.Equal(2, approved.GetProperty("roster").GetArrayLength());
+        Assert.Empty(approved.GetProperty("requests").EnumerateArray());
+    }
+
+    [LocalPostgresFact]
     public async Task Class_codes_and_enrollment_decisions_enforce_current_membership()
     {
         await using var fixture = await ApiTestHost.StartAsync();

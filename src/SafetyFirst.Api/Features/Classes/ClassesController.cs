@@ -246,7 +246,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(404)]
     [ProducesResponseType<ProblemDetails>(409)]
     public Task<IActionResult> Approve(Guid classId, Guid enrollmentId, CancellationToken ct) =>
-        DecideEnrollment(classId, enrollmentId, "pending", "approved", ct);
+        DecideEnrollment(classId, [enrollmentId], "pending", "approved", ct);
 
     [HttpPost("{classId:guid}/enrollments/{enrollmentId:guid}/deny")]
     [EndpointSummary("Deny a pending enrollment")]
@@ -256,7 +256,7 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(404)]
     [ProducesResponseType<ProblemDetails>(409)]
     public Task<IActionResult> Deny(Guid classId, Guid enrollmentId, CancellationToken ct) =>
-        DecideEnrollment(classId, enrollmentId, "pending", "denied", ct);
+        DecideEnrollment(classId, [enrollmentId], "pending", "denied", ct);
 
     [HttpPost("{classId:guid}/enrollments/{enrollmentId:guid}/revoke")]
     [EndpointSummary("Revoke an approved enrollment")]
@@ -266,9 +266,28 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(404)]
     [ProducesResponseType<ProblemDetails>(409)]
     public Task<IActionResult> Revoke(Guid classId, Guid enrollmentId, CancellationToken ct) =>
-        DecideEnrollment(classId, enrollmentId, "approved", "revoked", ct);
+        DecideEnrollment(classId, [enrollmentId], "approved", "revoked", ct);
 
-    private async Task<IActionResult> DecideEnrollment(Guid classId, Guid enrollmentId, string requiredStatus,
+    [HttpPost("{classId:guid}/enrollments/batch")]
+    public async Task<IActionResult> DecideEnrollments(Guid classId, EnrollmentDecisionBatch input, CancellationToken ct)
+    {
+        var ids = input.EnrollmentIds.Distinct().ToArray();
+        if (ids.Length != input.EnrollmentIds.Length || ids.Contains(Guid.Empty))
+            return BadRequest("Select distinct enrollments.");
+
+        var (required, next) = input.Action switch
+        {
+            "approve" => ("pending", "approved"),
+            "deny" => ("pending", "denied"),
+            _ => ("approved", "revoked")
+        };
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var result = await DecideEnrollment(classId, ids, required, next, ct);
+        if (result is NoContentResult) await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    private async Task<IActionResult> DecideEnrollment(Guid classId, Guid[] enrollmentIds, string requiredStatus,
         string nextStatus, CancellationToken ct)
     {
         var teacher = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "teacher" && !m.IsManager, ct);
@@ -277,14 +296,16 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
             && c.OrganizationId == teacher.OrganizationId);
         var studentIds = db.Memberships.Where(m => m.OrganizationId == teacher.OrganizationId && m.User.Role == "student")
             .Select(m => m.UserId);
-        var enrollment = db.Set<Enrollment>().Where(e => e.Id == enrollmentId
+        var enrollment = db.Set<Enrollment>().Where(e => enrollmentIds.Contains(e.Id)
             && ownClass.Any(c => c.Id == e.ClassId) && studentIds.Contains(e.StudentId));
         var eligible = enrollment.Where(e => e.Status == requiredStatus);
         var changed = nextStatus == "approved"
             ? await eligible.ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, nextStatus)
                 .SetProperty(e => e.ApprovedById, teacher.UserId).SetProperty(e => e.JoinedAt, DateTimeOffset.UtcNow), ct)
             : await eligible.ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, nextStatus), ct);
-        if (changed == 1) return NoContent();
+        if (changed == enrollmentIds.Length) return NoContent();
+        if (enrollmentIds.Length > 1)
+            return Problem(statusCode: 409, detail: "Some selected enrollments are no longer eligible. No enrollments were changed.");
         return await enrollment.AnyAsync(ct)
             ? Problem(statusCode: 409, detail: "The enrollment status has changed. Refresh before trying again.")
             : NotFound();
@@ -367,3 +388,7 @@ public sealed record ClassEnrollmentView(Guid Id, string Name, Guid? CourseId, s
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Status,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? JoinCode,
     DateTimeOffset? CodeExpiresAt, List<EnrollmentPerson>? Requests, List<EnrollmentPerson>? Roster);
+
+public sealed record EnrollmentDecisionBatch(
+    [Required, MinLength(1), MaxLength(50)] Guid[] EnrollmentIds,
+    [Required, RegularExpression("^(approve|deny|revoke)$")] string Action);
