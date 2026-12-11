@@ -71,7 +71,12 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         var items = await invitations.OrderByDescending(i => i.SentAt).ThenBy(i => i.Id)
             .Skip(offset).Take(limit).Select(i => new
             {
-                i.Id, i.Email, i.SentAt, i.ExpiresAt, i.OrganizationId, i.ReplacesModeratorId,
+                i.Id,
+                i.Email,
+                i.SentAt,
+                i.ExpiresAt,
+                i.OrganizationId,
+                i.ReplacesModeratorId,
                 organizationName = i.Organization.Name,
                 organizationDisabled = i.Organization.DisabledAt != null,
                 deliveryFailed = i.DeliveryFailedAt != null,
@@ -89,7 +94,12 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         return Ok(await db.TeacherInvitations.Where(i => i.OrganizationId == id && i.IsManager)
             .OrderByDescending(i => i.SentAt).Select(i => new
             {
-                i.Id, i.Email, i.SentAt, i.ExpiresAt, i.ReplacesModeratorId, deliveryFailed = i.DeliveryFailedAt != null,
+                i.Id,
+                i.Email,
+                i.SentAt,
+                i.ExpiresAt,
+                i.ReplacesModeratorId,
+                deliveryFailed = i.DeliveryFailedAt != null,
                 status = i.AcceptedAt != null ? "accepted" : i.RevokedAt != null ? "revoked"
                     : i.ExpiresAt <= now ? "expired" : "pending"
             }).ToListAsync(ct));
@@ -125,8 +135,15 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
             }));
 
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        var invitation = new TeacherInvitation { OrganizationId = organizationId, IsManager = isManager,
-            ReplacesModeratorId = replacesModeratorId, Email = normalizedEmail, TokenHash = Hash(token), ExpiresAt = DateTimeOffset.UtcNow.AddDays(3) };
+        var invitation = new TeacherInvitation
+        {
+            OrganizationId = organizationId,
+            IsManager = isManager,
+            ReplacesModeratorId = replacesModeratorId,
+            Email = normalizedEmail,
+            TokenHash = Hash(token),
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(3)
+        };
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Lock the school while replacing invitations or accepting membership.
         var active = await db.Organizations.Where(o => o.Id == organizationId && o.DisabledAt == null)
@@ -166,7 +183,9 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         var templateId = config["RESEND_INVITATION_TEMPLATE_ID"]?.Trim();
         request.Content = string.IsNullOrEmpty(templateId) ? JsonContent.Create(new
         {
-            from, to = new[] { invitation.Email }, subject,
+            from,
+            to = new[] { invitation.Email },
+            subject,
             text = $"You have been invited to join {organizationName} as a {role}. Set up or sign in with this email address and accept within three days: {link}",
             attachments = new[] { SchoolEmail.InlineLogo },
             html = $"""
@@ -181,7 +200,9 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
                 """
         }) : JsonContent.Create(new
         {
-            from, to = new[] { invitation.Email }, subject,
+            from,
+            to = new[] { invitation.Email },
+            subject,
             attachments = new[] { SchoolEmail.InlineLogo },
             template = new
             {
@@ -264,8 +285,11 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         {
             teacher = new SafetyFirst.Api.Features.Identity.UserAccount
             {
-                Id = Guid.NewGuid(), NeonAuthSubject = subject, Email = invitation.Email,
-                Role = invitation.IsManager ? "organization_moderator" : "teacher", DisplayName = invitation.Email.Split('@')[0]
+                Id = Guid.NewGuid(),
+                NeonAuthSubject = subject,
+                Email = invitation.Email,
+                Role = invitation.IsManager ? "organization_moderator" : "teacher",
+                DisplayName = invitation.Email.Split('@')[0]
             };
             db.Add(teacher);
         }

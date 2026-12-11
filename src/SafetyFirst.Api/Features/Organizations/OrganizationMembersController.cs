@@ -51,8 +51,14 @@ public sealed class OrganizationMembersController(SafetyFirstDbContext db) : Con
         var items = await order.ThenBy(m => m.UserId).Skip(offset).Take(limit)
             .Select(m => new
             {
-                id = m.UserId, m.User.DisplayName, m.User.Email, m.User.Role, m.IsManager, m.JoinedAt,
-                suspended = m.SuspendedAt != null, disabled = m.User.DisabledAt != null
+                id = m.UserId,
+                m.User.DisplayName,
+                m.User.Email,
+                m.User.Role,
+                m.IsManager,
+                m.JoinedAt,
+                suspended = m.SuspendedAt != null,
+                disabled = m.User.DisabledAt != null
             }).ToListAsync(ct);
         return Ok(new { items, total, offset, limit });
     }

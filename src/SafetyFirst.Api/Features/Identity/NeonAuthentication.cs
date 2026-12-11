@@ -27,7 +27,9 @@ internal static class NeonAuthentication
             var resource = config["AndroidOAuth:Resource"];
             var clientId = config["AndroidOAuth:ClientId"];
             var nativeEnabled = !string.IsNullOrWhiteSpace(resource) && !string.IsNullOrWhiteSpace(clientId);
-            options.Events = new JwtBearerEvents { OnTokenValidated = async context =>
+            options.Events = new JwtBearerEvents
+            {
+                OnTokenValidated = async context =>
             {
                 var principal = context.Principal!;
                 var issuer = context.SecurityToken.Issuer;
@@ -56,10 +58,11 @@ internal static class NeonAuthentication
                     identity.RemoveClaim(claim);
                 identity.AddClaim(new Claim("email", email.GetString()!));
                 identity.AddClaim(new Claim("emailVerified", "true"));
-            } };
+            }
+            };
             options.TokenValidationParameters = new TokenValidationParameters
             {
-                ValidIssuers = nativeEnabled ? [origin, address.TrimEnd('/' )] : [origin],
+                ValidIssuers = nativeEnabled ? [origin, address.TrimEnd('/')] : [origin],
                 ValidAudiences = nativeEnabled ? [origin, resource!] : [origin],
                 ValidAlgorithms = ["EdDSA"],
                 ValidateIssuerSigningKey = true,

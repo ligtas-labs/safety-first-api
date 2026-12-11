@@ -59,7 +59,9 @@ internal static class SchoolEmail
             request.Headers.Add("Idempotency-Key", $"teacher-request/{organizationId}/{userId}/{Array.IndexOf(recipients, recipient)}");
             request.Content = JsonContent.Create(new
             {
-                from, to = new[] { recipient }, subject = "Safety First teacher access request",
+                from,
+                to = new[] { recipient },
+                subject = "Safety First teacher access request",
                 text = $"A teacher requested access to your school. Review the request at {url}.",
                 html = $"""{Header(origin)}<p>A teacher requested access to your school.</p><p><a href="{WebUtility.HtmlEncode(url.AbsoluteUri)}">Review teacher requests</a></p>"""
             });

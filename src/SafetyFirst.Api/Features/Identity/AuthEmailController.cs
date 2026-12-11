@@ -96,8 +96,11 @@ public sealed class AuthEmailController(IOptionsMonitor<JwtBearerOptions> authen
         request.Headers.Add("Idempotency-Key", $"auth-email/{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(email.Id)))}");
         request.Content = JsonContent.Create(new
         {
-            from, to = new[] { email.Recipient }, subject = email.Subject,
-            text = email.Text, html = SchoolEmail.InlineHeader() + email.Html,
+            from,
+            to = new[] { email.Recipient },
+            subject = email.Subject,
+            text = email.Text,
+            html = SchoolEmail.InlineHeader() + email.Html,
             attachments = new[] { SchoolEmail.InlineLogo }
         });
         try

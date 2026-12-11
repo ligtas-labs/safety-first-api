@@ -42,7 +42,8 @@ internal sealed class ApiTestHost(
         var connection = $"Host=127.0.0.1;Port={port};Database=safetyfirst_test;Username=safetyfirst_test;Password=safetyfirst_test";
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
-            ApplicationName = typeof(Program).Assembly.GetName().Name, EnvironmentName = environment
+            ApplicationName = typeof(Program).Assembly.GetName().Name,
+            EnvironmentName = environment
         });
         builder.Configuration.Sources.Clear();
         var subject = Guid.NewGuid().ToString();
@@ -53,11 +54,15 @@ internal sealed class ApiTestHost(
         builder.Services.AddHttpClient("").ConfigurePrimaryHttpMessageHandler(() => delivery);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["AndroidOAuth:Resource"] = "https://api.example.test", ["AndroidOAuth:ClientId"] = "mobile-fixture",
-            ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = fromEmail, ["WebOrigin"] = webOrigin,
+            ["AndroidOAuth:Resource"] = "https://api.example.test",
+            ["AndroidOAuth:ClientId"] = "mobile-fixture",
+            ["RESEND_API_KEY"] = "fixture",
+            ["RESEND_FROM_EMAIL"] = fromEmail,
+            ["WebOrigin"] = webOrigin,
             ["RESEND_INVITATION_TEMPLATE_ID"] = invitationTemplateId,
             ["PlatformAdministration:SuperadminSubjects:0"] = "platform-admin-fixture",
-            ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = Issuer + "/test/auth"
+            ["ConnectionStrings:DefaultConnection"] = connection,
+            ["NEON_AUTH_BASE_URL"] = Issuer + "/test/auth"
         });
         builder.WebHost.UseTestServer();
         var signingKey = new EdDsaSecurityKey(EdDsa.Create("Ed25519")) { KeyId = "fixture" };
@@ -84,10 +89,20 @@ internal sealed class ApiTestHost(
 
     public string Token(string subject, bool verified = true, string audience = Issuer, string tokenIssuer = Issuer,
         DateTime? expiry = null, string? email = null) => new JsonWebTokenHandler().CreateToken(
-        new SecurityTokenDescriptor { Issuer = tokenIssuer, Audience = audience,
-            NotBefore = DateTime.UtcNow.AddMinutes(-5), Expires = expiry ?? DateTime.UtcNow.AddMinutes(2),
-            Claims = new Dictionary<string, object> { ["sub"] = subject, ["emailVerified"] = verified,
-                ["email"] = email ?? subject + "@example.test" }, SigningCredentials = new SigningCredentials(signingKey, "EdDSA") });
+        new SecurityTokenDescriptor
+        {
+            Issuer = tokenIssuer,
+            Audience = audience,
+            NotBefore = DateTime.UtcNow.AddMinutes(-5),
+            Expires = expiry ?? DateTime.UtcNow.AddMinutes(2),
+            Claims = new Dictionary<string, object>
+            {
+                ["sub"] = subject,
+                ["emailVerified"] = verified,
+                ["email"] = email ?? subject + "@example.test"
+            },
+            SigningCredentials = new SigningCredentials(signingKey, "EdDSA")
+        });
 
     public HttpRequestMessage AuthEmailWebhook(string payload)
     {
@@ -112,9 +127,15 @@ internal sealed class ApiTestHost(
     }
 
     public string MobileToken(string subject, string clientId) => new JsonWebTokenHandler().CreateToken(
-        new SecurityTokenDescriptor { Issuer = Issuer + "/test/auth", Audience = "https://api.example.test",
-            Expires = DateTime.UtcNow.AddMinutes(2), Claims = new Dictionary<string, object>
-            { ["sub"] = subject, ["client_id"] = clientId }, SigningCredentials = new SigningCredentials(signingKey, "EdDSA") });
+        new SecurityTokenDescriptor
+        {
+            Issuer = Issuer + "/test/auth",
+            Audience = "https://api.example.test",
+            Expires = DateTime.UtcNow.AddMinutes(2),
+            Claims = new Dictionary<string, object>
+            { ["sub"] = subject, ["client_id"] = clientId },
+            SigningCredentials = new SigningCredentials(signingKey, "EdDSA")
+        });
 
     public void SignIn(string subject) => Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(subject));
 
@@ -123,8 +144,13 @@ internal sealed class ApiTestHost(
         var subject = Guid.NewGuid().ToString();
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
-        db.Add(new SafetyFirst.Api.Features.Identity.UserAccount { Email = subject + "@example.test",
-            DisplayName = name, Role = "teacher", NeonAuthSubject = subject });
+        db.Add(new SafetyFirst.Api.Features.Identity.UserAccount
+        {
+            Email = subject + "@example.test",
+            DisplayName = name,
+            Role = "teacher",
+            NeonAuthSubject = subject
+        });
         await db.SaveChangesAsync();
         return subject;
     }
@@ -194,7 +220,7 @@ internal sealed class ApiTestHost(
         if (!await db.TeacherCourseAssignments.AnyAsync(a => a.TeacherId == teacherId && a.CourseId == courseId))
         {
             db.TeacherCourseAssignments.Add(new SafetyFirst.Api.Features.Courses.TeacherCourseAssignment
-                { TeacherId = teacherId, CourseId = courseId });
+            { TeacherId = teacherId, CourseId = courseId });
             await db.SaveChangesAsync();
         }
     }
@@ -243,7 +269,8 @@ internal sealed class ApiTestHost(
             Assert.Equal("https://auth.example.test/test/auth/oauth2/userinfo", request.RequestUri!.ToString());
             if (!Available)
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
                 Content = JsonContent.Create(new { sub = subject, email = subject + "@example.test", email_verified = true })
             });
         }

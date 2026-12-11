@@ -36,8 +36,14 @@ public sealed class TeacherRequestsController(SafetyFirstDbContext db, IHttpClie
             || await db.Memberships.AnyAsync(m => m.UserId == user.Id, ct))) return Forbid();
         if (user is null)
         {
-            user = new UserAccount { Id = Guid.NewGuid(), NeonAuthSubject = subject, Email = email,
-                Role = "teacher", DisplayName = email.Split('@')[0] };
+            user = new UserAccount
+            {
+                Id = Guid.NewGuid(),
+                NeonAuthSubject = subject,
+                Email = email,
+                Role = "teacher",
+                DisplayName = email.Split('@')[0]
+            };
             db.Add(user);
         }
         var request = await db.TeacherJoinRequests.FindAsync([input.OrganizationId, user.Id], ct);

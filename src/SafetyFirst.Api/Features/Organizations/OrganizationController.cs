@@ -53,7 +53,11 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
         var items = await order.ThenBy(o => o.Id).Skip(offset).Take(limit)
             .Select(o => new
             {
-                o.Id, o.Name, o.Description, o.DisabledAt, o.CreatedAt,
+                o.Id,
+                o.Name,
+                o.Description,
+                o.DisabledAt,
+                o.CreatedAt,
                 activeTeachers = db.Memberships.Count(m => m.OrganizationId == o.Id && !m.IsManager
                     && m.User.Role == "teacher" && m.SuspendedAt == null && m.User.DisabledAt == null),
                 activeStudents = db.Memberships.Count(m => m.OrganizationId == o.Id
@@ -129,21 +133,31 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
     [ProducesResponseType(403)]
     public async Task<IActionResult> Directory(CancellationToken ct)
     {
-        var manager = await Managers.Select(m => new { m.OrganizationId, m.Organization.Name,
-            m.Organization.Description }).SingleOrDefaultAsync(ct);
+        var manager = await Managers.Select(m => new
+        {
+            m.OrganizationId,
+            m.Organization.Name,
+            m.Organization.Description
+        }).SingleOrDefaultAsync(ct);
         if (manager is null) return Forbid();
         var people = await db.Memberships.Where(m => m.OrganizationId == manager.OrganizationId)
             .OrderBy(m => m.User.DisplayName).Select(m => new { m.User.Id, m.User.DisplayName, m.User.Role, m.IsManager, m.SuspendedAt }).ToListAsync(ct);
         var classes = await (from classroom in db.Set<Classroom>()
-            join teacher in db.Set<UserAccount>() on classroom.TeacherId equals teacher.Id
-            where classroom.OrganizationId == manager.OrganizationId
-            orderby classroom.Course == null ? classroom.LegacyName ?? "Archived class" : classroom.Course.Title
-            select new { classroom.Id, Name = classroom.Course == null ? classroom.LegacyName ?? "Archived class" : classroom.Course.Title, classroom.TeacherId, teacherName = teacher.DisplayName,
-                roster = (from enrollment in db.Set<Enrollment>()
-                    join member in db.Memberships on enrollment.StudentId equals member.UserId
-                    where enrollment.ClassId == classroom.Id && enrollment.Status == "approved"
-                        && member.OrganizationId == classroom.OrganizationId
-                    select new { member.User.Id, member.User.DisplayName }).ToList() }).ToListAsync(ct);
+                             join teacher in db.Set<UserAccount>() on classroom.TeacherId equals teacher.Id
+                             where classroom.OrganizationId == manager.OrganizationId
+                             orderby classroom.Course == null ? classroom.LegacyName ?? "Archived class" : classroom.Course.Title
+                             select new
+                             {
+                                 classroom.Id,
+                                 Name = classroom.Course == null ? classroom.LegacyName ?? "Archived class" : classroom.Course.Title,
+                                 classroom.TeacherId,
+                                 teacherName = teacher.DisplayName,
+                                 roster = (from enrollment in db.Set<Enrollment>()
+                                           join member in db.Memberships on enrollment.StudentId equals member.UserId
+                                           where enrollment.ClassId == classroom.Id && enrollment.Status == "approved"
+                                               && member.OrganizationId == classroom.OrganizationId
+                                           select new { member.User.Id, member.User.DisplayName }).ToList()
+                             }).ToListAsync(ct);
         return Ok(new { organization = manager, people, classes });
     }
 
@@ -173,7 +187,10 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
         if (activity is null) return Forbid();
         return Ok(new
         {
-            activity.pendingRequests, activity.pendingInvitations, activity.activeTeachers, activity.activeStudents,
+            activity.pendingRequests,
+            activity.pendingInvitations,
+            activity.activeTeachers,
+            activity.activeStudents,
             pendingInvitationEmails = await pendingEmails.OrderBy(email => email).Take(10).ToArrayAsync(ct)
         });
     }

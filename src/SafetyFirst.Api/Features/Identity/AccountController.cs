@@ -30,8 +30,15 @@ public sealed class AccountController(SafetyFirstDbContext db, IConfiguration co
         if (user.DisabledAt.HasValue) return Forbid();
         var membership = await db.Memberships.Where(x => x.UserId == user.Id)
             .Select(x => new { id = x.OrganizationId, x.Organization.Name, x.IsManager, x.Organization.DisabledAt, x.SuspendedAt }).SingleOrDefaultAsync(ct);
-        return Ok(new { status = membership is null ? "needsOrganization" : membership.DisabledAt != null ? "schoolDisabled" : membership.SuspendedAt != null ? user.Role == "student" ? "studentSuspended" : "teacherSuspended" : "active",
-            user.Id, user.DisplayName, user.Email, user.Role, organization = membership });
+        return Ok(new
+        {
+            status = membership is null ? "needsOrganization" : membership.DisabledAt != null ? "schoolDisabled" : membership.SuspendedAt != null ? user.Role == "student" ? "studentSuspended" : "teacherSuspended" : "active",
+            user.Id,
+            user.DisplayName,
+            user.Email,
+            user.Role,
+            organization = membership
+        });
     }
 
     [HttpGet("organizations")]
@@ -64,8 +71,14 @@ public sealed class AccountController(SafetyFirstDbContext db, IConfiguration co
 
         if (user is null)
         {
-            user = new UserAccount { Id = Guid.NewGuid(), NeonAuthSubject = Subject, Email = email,
-                Role = "student", DisplayName = input.DisplayName.Trim() };
+            user = new UserAccount
+            {
+                Id = Guid.NewGuid(),
+                NeonAuthSubject = Subject,
+                Email = email,
+                Role = "student",
+                DisplayName = input.DisplayName.Trim()
+            };
             db.Add(user);
         }
         db.Memberships.Add(new OrganizationMembership { UserId = user.Id, OrganizationId = input.OrganizationId });

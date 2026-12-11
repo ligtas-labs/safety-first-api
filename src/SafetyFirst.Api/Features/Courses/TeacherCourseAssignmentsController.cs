@@ -146,9 +146,9 @@ public sealed class TeacherCourseAssignmentsController(SafetyFirstDbContext db) 
             .Select(a => new { a.TeacherId, a.CourseId }).ToListAsync(ct))
             .Select(a => (a.TeacherId, a.CourseId)).ToHashSet();
         db.TeacherCourseAssignments.AddRange(from teacherId in input.TeacherIds
-            from courseId in input.CourseIds
-            where !existing.Contains((teacherId, courseId))
-            select new TeacherCourseAssignment { TeacherId = teacherId, CourseId = courseId });
+                                             from courseId in input.CourseIds
+                                             where !existing.Contains((teacherId, courseId))
+                                             select new TeacherCourseAssignment { TeacherId = teacherId, CourseId = courseId });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return NoContent();

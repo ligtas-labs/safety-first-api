@@ -29,19 +29,22 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         if (member is null) return Forbid();
         var classes = (archived ? ArchivedClasses() : ActiveClasses()).Where(c => c.OrganizationId == member.OrganizationId);
         if (member.User.Role == "teacher")
-            return Ok(await classes.Where(c => c.TeacherId == member.UserId).Select(c => new ClassEnrollmentView(c.Id, c.Course == null ? c.LegacyName ?? "Archived class" : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, member.User.DisplayName, null, archived ? null : c.JoinCode, archived ? null : c.CodeExpiresAt, (from e in db.Set<Enrollment>() join m in db.Memberships on e.StudentId equals m.UserId
-                    where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && !archived && e.Status == "pending"
-                    orderby m.User.DisplayName, e.Id
-                    select new EnrollmentPerson(e.Id, m.User.DisplayName)).ToList(),
-                (from e in db.Set<Enrollment>() join m in db.Memberships on e.StudentId equals m.UserId
-                    where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && e.Status == "approved"
-                    orderby m.User.DisplayName, e.Id
-                    select new EnrollmentPerson(e.Id, m.User.DisplayName)).ToList())).ToListAsync(ct));
+            return Ok(await classes.Where(c => c.TeacherId == member.UserId).Select(c => new ClassEnrollmentView(c.Id, c.Course == null ? c.LegacyName ?? "Archived class" : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, member.User.DisplayName, null, archived ? null : c.JoinCode, archived ? null : c.CodeExpiresAt, (from e in db.Set<Enrollment>()
+                                                                                                                                                                                                                                                                                                                                                                                                       join m in db.Memberships on e.StudentId equals m.UserId
+                                                                                                                                                                                                                                                                                                                                                                                                       where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && !archived && e.Status == "pending"
+                                                                                                                                                                                                                                                                                                                                                                                                       orderby m.User.DisplayName, e.Id
+                                                                                                                                                                                                                                                                                                                                                                                                       select new EnrollmentPerson(e.Id, m.User.DisplayName)).ToList(),
+                (from e in db.Set<Enrollment>()
+                 join m in db.Memberships on e.StudentId equals m.UserId
+                 where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && e.Status == "approved"
+                 orderby m.User.DisplayName, e.Id
+                 select new EnrollmentPerson(e.Id, m.User.DisplayName)).ToList())).ToListAsync(ct));
         if (member.User.Role != "student") return Forbid();
-        return Ok(await (from c in classes join e in db.Set<Enrollment>() on c.Id equals e.ClassId
-            join teacher in db.Set<UserAccount>() on c.TeacherId equals teacher.Id
-            where e.StudentId == member.UserId && (!(archived || enrolledOnly) || e.Status == "approved")
-            select new ClassEnrollmentView(c.Id, c.Course == null ? c.LegacyName ?? "Archived class" : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, teacher.DisplayName, e.Status, null, null, null, null)).ToListAsync(ct));
+        return Ok(await (from c in classes
+                         join e in db.Set<Enrollment>() on c.Id equals e.ClassId
+                         join teacher in db.Set<UserAccount>() on c.TeacherId equals teacher.Id
+                         where e.StudentId == member.UserId && (!(archived || enrolledOnly) || e.Status == "approved")
+                         select new ClassEnrollmentView(c.Id, c.Course == null ? c.LegacyName ?? "Archived class" : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, teacher.DisplayName, e.Status, null, null, null, null)).ToListAsync(ct));
     }
 
     [HttpPost]
@@ -70,8 +73,18 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         if (!await TeacherCourseAssignment.AllowsClassAsync(db, teacher, courseId, ct))
             return Forbid();
         var code = await NewJoinCode(teacher.OrganizationId, input.StartsOn, ct);
-        var classroom = new Classroom { TeacherId = teacher.UserId, OrganizationId = teacher.OrganizationId,
-            CourseId = course.Id, StubCode = NormalizeStub(input.StubCode), Term = FormatTerm(start, end), StartsOn = input.StartsOn, EndsOn = input.EndsOn, JoinCodeHash = Digest(code), JoinCode = code };
+        var classroom = new Classroom
+        {
+            TeacherId = teacher.UserId,
+            OrganizationId = teacher.OrganizationId,
+            CourseId = course.Id,
+            StubCode = NormalizeStub(input.StubCode),
+            Term = FormatTerm(start, end),
+            StartsOn = input.StartsOn,
+            EndsOn = input.EndsOn,
+            JoinCodeHash = Digest(code),
+            JoinCode = code
+        };
         db.Add(classroom);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException postgres && IsDuplicateStub(postgres))
@@ -237,8 +250,13 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
 
         var existing = await records.Select(e => e.Status).SingleOrDefaultAsync(ct);
         if (existing is not null) return Ok(new EnrollmentStatus(existing));
-        db.Add(new Enrollment { ClassId = classId.Value, StudentId = student.UserId,
-            RequestedAt = requestedAt, Status = "pending" });
+        db.Add(new Enrollment
+        {
+            ClassId = classId.Value,
+            StudentId = student.UserId,
+            RequestedAt = requestedAt,
+            Status = "pending"
+        });
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
