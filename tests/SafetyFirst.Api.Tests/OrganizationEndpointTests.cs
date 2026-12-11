@@ -9,6 +9,26 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Organization_details_are_manager_scoped_and_exclude_directory_data()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var (manager, school) = await fixture.AddManagerAsync();
+        var teacher = await fixture.InviteTeacherAsync(manager);
+        const string details = "/api/organization/details";
+
+        fixture.SignIn(teacher);
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync(details)).StatusCode);
+
+        fixture.SignIn(manager);
+        var organization = await fixture.Client.GetFromJsonAsync<JsonElement>(details);
+        Assert.Equal(school, organization.GetProperty("id").GetGuid());
+        Assert.True(organization.TryGetProperty("name", out _));
+        Assert.True(organization.TryGetProperty("description", out _));
+        Assert.False(organization.TryGetProperty("people", out _));
+        Assert.False(organization.TryGetProperty("classes", out _));
+    }
+
+    [LocalPostgresFact]
     public async Task Organization_catalog_pages_schools_and_returns_assigned_managers_for_superadmins()
     {
         await using var fixture = await ApiTestHost.StartAsync();

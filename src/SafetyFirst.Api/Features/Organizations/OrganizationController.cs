@@ -108,6 +108,21 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
         return changed == 1 ? NoContent() : Forbid();
     }
 
+    [HttpGet("details")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    public async Task<IActionResult> Details(CancellationToken ct)
+    {
+        var organization = await Managers.Select(m => new
+        {
+            Id = m.OrganizationId,
+            m.Organization.Name,
+            m.Organization.Description
+        }).SingleOrDefaultAsync(ct);
+        return organization is null ? Forbid() : Ok(organization);
+    }
+
     [HttpGet("directory")]
     [ProducesResponseType(200)]
     [ProducesResponseType(401)]
