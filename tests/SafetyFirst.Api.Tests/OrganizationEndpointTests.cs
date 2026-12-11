@@ -336,6 +336,54 @@ public sealed class OrganizationEndpointTests
     }
 
     [LocalPostgresFact]
+    public async Task Moderator_handover_preserves_access_until_the_verified_replacement_accepts()
+    {
+        await using var fixture = await ApiTestHost.StartAsync(invitationTemplateId: "account-invitation");
+        var client = fixture.Client;
+        var (outgoing, school) = await fixture.AddManagerAsync();
+        const string account = "/api/account";
+        const string details = "/api/organization/details";
+        const string accept = "/api/organization/invitations/accept";
+        var outgoingId = (await client.GetFromJsonAsync<JsonElement>(account)).GetProperty("id").GetGuid();
+        var invite = $"/api/organization/{school}/manager-invitations";
+        var incoming = Guid.NewGuid().ToString();
+        var handover = new { email = incoming + "@example.test", replacesModeratorId = outgoingId };
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(invite, handover)).StatusCode);
+        fixture.SignIn("platform-admin-fixture");
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(invite,
+            new { handover.email, replacesModeratorId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync(invite,
+            new { email = "superseded@example.test", replacesModeratorId = outgoingId })).StatusCode);
+        var superseded = new { token = fixture.Delivery.Code };
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync(invite, handover)).StatusCode);
+        var current = new { token = fixture.Delivery.Code };
+        Assert.Equal("account-invitation", fixture.Delivery.Template!.Value.GetProperty("id").GetString());
+
+        fixture.SignIn("superseded");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(accept, superseded)).StatusCode);
+        fixture.SignIn(outgoing);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(details)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(accept, current)).StatusCode);
+
+        fixture.SignIn(incoming);
+        var attempts = await Task.WhenAll(client.PostAsJsonAsync(accept, current), client.PostAsJsonAsync(accept, current));
+        Assert.All(attempts, attempt => Assert.Equal(HttpStatusCode.NoContent, attempt.StatusCode));
+        Assert.Equal("organization_moderator", (await client.GetFromJsonAsync<JsonElement>(account)).GetProperty("role").GetString());
+        Assert.Equal(school, (await client.GetFromJsonAsync<JsonElement>(details)).GetProperty("id").GetGuid());
+
+        fixture.SignIn(outgoing);
+        Assert.Equal("teacher", (await client.GetFromJsonAsync<JsonElement>(account)).GetProperty("role").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(details)).StatusCode);
+        await using var scope = fixture.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+        Assert.Equal(1, await db.Memberships.CountAsync(m => m.OrganizationId == school && m.IsManager));
+
+        fixture.SignIn("platform-admin-fixture");
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(invite, handover)).StatusCode);
+    }
+
+    [LocalPostgresFact]
     public async Task Manager_invitation_expiration_and_concurrent_acceptance_preserve_school_isolation()
     {
         await using var fixture = await ApiTestHost.StartAsync();

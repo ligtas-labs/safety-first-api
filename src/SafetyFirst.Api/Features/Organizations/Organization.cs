@@ -41,6 +41,7 @@ public sealed class TeacherInvitation
     [ConcurrencyCheck, Column("accepted_at")] public DateTimeOffset? AcceptedAt { get; set; }
     [Column("is_manager")] public bool IsManager { get; set; }
     [ConcurrencyCheck, Column("revoked_at")] public DateTimeOffset? RevokedAt { get; set; }
+    [Column("replaces_moderator_id")] public Guid? ReplacesModeratorId { get; set; }
     [Column("delivery_failed_at")] public DateTimeOffset? DeliveryFailedAt { get; set; }
     public Organization Organization { get; set; } = null!;
 }

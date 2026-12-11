@@ -264,7 +264,9 @@ internal sealed class ApiTestHost(
             Template = message.TryGetProperty("template", out var template) ? template : null;
             Logo = message.TryGetProperty("attachments", out var attachments) ? attachments[0] : null;
             Recipient = message.GetProperty("to")[0].GetString();
-            Code = message.TryGetProperty("text", out var text) ? text.GetString()?.Split("#token=").ElementAtOrDefault(1) : null;
+            var invitationContent = Template?.GetProperty("variables").GetProperty("INVITATION_URL").GetString()
+                ?? (message.TryGetProperty("text", out var text) ? text.GetString() : null);
+            Code = invitationContent?.Split("#token=").ElementAtOrDefault(1);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
     }

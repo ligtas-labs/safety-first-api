@@ -59,7 +59,7 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
                 activeStudents = db.Memberships.Count(m => m.OrganizationId == o.Id
                     && m.User.Role == "student" && m.SuspendedAt == null && m.User.DisabledAt == null),
                 managers = db.Memberships.Where(m => m.OrganizationId == o.Id && m.IsManager
-                        && m.SuspendedAt == null && m.User.DisabledAt == null && m.User.Role == "organization_moderator")
+                        && m.User.Role == "organization_moderator")
                     .OrderBy(m => m.User.DisplayName).ThenBy(m => m.UserId)
                     .Select(m => new { id = m.UserId, name = m.User.DisplayName }).ToList()
             }).ToListAsync(ct);

@@ -838,6 +838,10 @@ namespace SafetyFirst.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
+                    b.Property<Guid?>("ReplacesModeratorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replaces_moderator_id");
+
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone")
