@@ -12,6 +12,32 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
+    public async Task Teacher_invitation_accepts_loopback_http_only_in_development()
+    {
+        const string loopback = "http://localhost:5173";
+        var address = new { email = "localhost-teacher@example.test" };
+        const string invitations = "/api/organization/invitations";
+
+        await using (var production = await ApiTestHost.StartAsync(loopback))
+        {
+            var (manager, _) = await production.AddManagerAsync();
+            production.SignIn(manager);
+            var response = await production.Client.PostAsJsonAsync(invitations, address);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Contains("invitation URL", problem.GetProperty("detail").GetString());
+            Assert.Null(production.Delivery.Recipient);
+        }
+
+        await using var development = await ApiTestHost.StartAsync(loopback, "Development");
+        var (localManager, _) = await development.AddManagerAsync();
+        development.SignIn(localManager);
+        Assert.Equal(HttpStatusCode.Accepted, (await development.Client.PostAsJsonAsync(invitations, address)).StatusCode);
+        Assert.Equal(address.email, development.Delivery.Recipient);
+        Assert.Contains(loopback + "/invite#token=", development.Delivery.Html);
+    }
+
+    [LocalPostgresFact]
     public async Task Organization_details_are_manager_scoped_and_exclude_directory_data()
     {
         await using var fixture = await ApiTestHost.StartAsync();

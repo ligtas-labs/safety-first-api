@@ -13,7 +13,7 @@ using SafetyFirst.Api.Data;
 namespace SafetyFirst.Api.Features.Organizations;
 
 [Authorize, ApiController, Route("api/organization/invitations")]
-public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfiguration config, IHttpClientFactory http) : ControllerBase
+public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfiguration config, IHttpClientFactory http, IWebHostEnvironment environment) : ControllerBase
 {
     [HttpPost]
     [EnableRateLimiting(ApiRateLimiting.TeacherInvitationPolicy)]
@@ -111,8 +111,9 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
         var key = config["RESEND_API_KEY"];
         var from = config["RESEND_FROM_EMAIL"];
         if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(from)
-            || !Uri.TryCreate(config["WebOrigin"], UriKind.Absolute, out var origin) || origin.Scheme != "https")
-            return StatusCode(503);
+            || !Uri.TryCreate(config["WebOrigin"], UriKind.Absolute, out var origin) || (origin.Scheme != Uri.UriSchemeHttps
+                && !(environment.IsDevelopment() && origin.Scheme == Uri.UriSchemeHttp && origin.IsLoopback)))
+            return Problem(statusCode: 503, detail: "Invitation email is unavailable because the mail service or invitation URL is not configured.");
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var invitation = new TeacherInvitation { OrganizationId = organizationId, IsManager = isManager,
             Email = email.Trim().ToLowerInvariant(), TokenHash = Hash(token), ExpiresAt = DateTimeOffset.UtcNow.AddDays(3) };
@@ -169,7 +170,7 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
     {
         invitation.DeliveryFailedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        return StatusCode(503);
+        return Problem(statusCode: 503, detail: "The email provider could not deliver the invitation. Try sending it again.");
     }
 
     [HttpPost("accept")]

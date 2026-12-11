@@ -36,13 +36,13 @@ internal sealed class ApiTestHost(
     public TestUserInfoHandler UserInfo { get; } = userInfo;
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
 
-    public static async Task<ApiTestHost> StartAsync()
+    public static async Task<ApiTestHost> StartAsync(string webOrigin = "https://web.example.test", string environment = "Testing")
     {
         var port = ushort.Parse(Environment.GetEnvironmentVariable(LocalPostgresFactAttribute.PortVariable)!);
         var connection = $"Host=127.0.0.1;Port={port};Database=safetyfirst_test;Username=safetyfirst_test;Password=safetyfirst_test";
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
-            ApplicationName = typeof(Program).Assembly.GetName().Name, EnvironmentName = "Testing"
+            ApplicationName = typeof(Program).Assembly.GetName().Name, EnvironmentName = environment
         });
         builder.Configuration.Sources.Clear();
         var subject = Guid.NewGuid().ToString();
@@ -54,7 +54,7 @@ internal sealed class ApiTestHost(
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["AndroidOAuth:Resource"] = "https://api.example.test", ["AndroidOAuth:ClientId"] = "mobile-fixture",
-            ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = "school@example.test", ["WebOrigin"] = "https://web.example.test",
+            ["RESEND_API_KEY"] = "fixture", ["RESEND_FROM_EMAIL"] = "school@example.test", ["WebOrigin"] = webOrigin,
             ["PlatformAdministration:SuperadminSubjects:0"] = "platform-admin-fixture",
             ["ConnectionStrings:DefaultConnection"] = connection, ["NEON_AUTH_BASE_URL"] = Issuer + "/test/auth"
         });
