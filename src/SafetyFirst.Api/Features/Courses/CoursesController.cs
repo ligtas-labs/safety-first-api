@@ -19,8 +19,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         if (membership is null) return Forbid();
 
         var canViewUnpublished = includeUnpublished && membership.IsManager;
-        var courses = await db.Set<Course>().Where(c => c.OrganizationId == membership.OrganizationId
-            && (canViewUnpublished || c.UnpublishedAt == null))
+        var courses = await AccessibleCourses(membership).Where(c => canViewUnpublished || c.UnpublishedAt == null)
             .OrderBy(c => c.Title).ThenBy(c => c.Code)
             .Select(c => new { c.Id, c.Title, c.Code, unpublished = c.UnpublishedAt != null }).ToListAsync(ct);
         return Ok(courses);
@@ -28,7 +27,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
 
     [HttpGet("catalog")]
     [EndpointSummary("List an offset page of organization courses")]
-    [EndpointDescription("Courses are sorted by title, code, and ID. The total counts matching courses in the caller's organization. Active class counts cover the school for managers and personal offerings for teachers.")]
+    [EndpointDescription("Courses are sorted by title, code, and ID. Managers see organization courses. Teachers see their assigned courses. Active class counts cover the school for managers and personal offerings for teachers.")]
     [ProducesResponseType<CourseCatalogPage>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType(401)]
@@ -46,8 +45,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         if (membership is null) return Forbid();
 
         if (unpublished && !membership.IsManager) return Forbid();
-        var courses = db.Set<Course>().Where(c => c.OrganizationId == membership.OrganizationId
-            && (c.UnpublishedAt != null) == unpublished);
+        var courses = AccessibleCourses(membership).Where(c => (c.UnpublishedAt != null) == unpublished);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLowerInvariant();
@@ -78,6 +76,11 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
             .ToListAsync(ct);
         return Ok(new CourseCatalogPage(items, total, offset, limit));
     }
+
+    private IQueryable<Course> AccessibleCourses(OrganizationMembership membership) =>
+        db.Set<Course>().Where(c => c.OrganizationId == membership.OrganizationId
+            && (membership.IsManager || db.TeacherCourseAssignments.Any(a =>
+                a.TeacherId == membership.UserId && a.CourseId == c.Id)));
 
     [HttpPost]
     public async Task<IActionResult> Create(CourseDetails input, CancellationToken ct)

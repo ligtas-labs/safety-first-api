@@ -184,8 +184,23 @@ internal sealed class ApiTestHost(
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
+    public async Task AssignCourseToSignedInTeacherAsync(Guid courseId)
+    {
+        var account = await Client.GetFromJsonAsync<JsonElement>("/api/account");
+        var teacherId = account.GetProperty("id").GetGuid();
+        await using var scope = CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+        if (!await db.TeacherCourseAssignments.AnyAsync(a => a.TeacherId == teacherId && a.CourseId == courseId))
+        {
+            db.TeacherCourseAssignments.Add(new SafetyFirst.Api.Features.Courses.TeacherCourseAssignment
+                { TeacherId = teacherId, CourseId = courseId });
+            await db.SaveChangesAsync();
+        }
+    }
+
     public async Task<JsonElement> AddClassAsync(Guid courseId, DateOnly startsOn, DateOnly endsOn, string? stubCode = null)
     {
+        await AssignCourseToSignedInTeacherAsync(courseId);
         var response = await Client.PostAsJsonAsync("/api/classes", new { courseId, startsOn, endsOn, stubCode });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await response.Content.ReadFromJsonAsync<JsonElement>();

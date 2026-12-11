@@ -39,7 +39,7 @@ public partial class Program
         if (!string.IsNullOrWhiteSpace(webOrigin))
         {
             builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-                policy.WithOrigins(webOrigin).AllowAnyHeader().WithMethods("GET", "POST", "PATCH")
+                policy.WithOrigins(webOrigin).AllowAnyHeader().WithMethods("GET", "POST", "PATCH", "PUT")
                     .WithExposedHeaders("Retry-After")));
         }
         builder.Services.AddNeonAuthentication(builder.Configuration);

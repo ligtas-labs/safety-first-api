@@ -62,8 +62,12 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
                 [nameof(input.EndsOn)] = ["End date must be on or after the start date."]
             }));
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await TeacherCourseAssignment.LockTeacherAsync(db, teacher.UserId, teacher.OrganizationId, ct) is null)
+            return Forbid();
         var course = await Course.LockAsync(db, courseId, teacher.OrganizationId, ct);
         if (course is null || course.UnpublishedAt is not null) return BadRequest("Select a published course from your organization.");
+        if (!await TeacherCourseAssignment.AllowsClassAsync(db, teacher, courseId, ct))
+            return Forbid();
         var code = await NewJoinCode(teacher.OrganizationId, input.StartsOn, ct);
         var classroom = new Classroom { TeacherId = teacher.UserId, OrganizationId = teacher.OrganizationId,
             CourseId = course.Id, StubCode = NormalizeStub(input.StubCode), Term = FormatTerm(start, end), StartsOn = input.StartsOn, EndsOn = input.EndsOn, JoinCodeHash = Digest(code), JoinCode = code };
@@ -140,10 +144,14 @@ public sealed class ClassesController(SafetyFirstDbContext db) : ControllerBase
         if (schedule?.CourseId is not { } courseId) return NotFound();
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await TeacherCourseAssignment.LockTeacherAsync(db, teacher.UserId, teacher.OrganizationId, ct) is null)
+            return Forbid();
         var course = await Course.LockAsync(db, courseId, teacher.OrganizationId, ct);
         if (course is null) return NotFound();
         if (course.UnpublishedAt is not null)
             return Problem(statusCode: 409, detail: "Publish the course before republishing this class.");
+        if (!await TeacherCourseAssignment.AllowsClassAsync(db, teacher, courseId, ct))
+            return Forbid();
         var end = input.EndsOn ?? schedule.EndsOn;
         if (end is { } date && (date < ClassroomQueries.PhilippineToday() || (schedule.StartsOn is { } startDate && date < startDate)))
             return BadRequest("Set an end date on or after today and the class start date.");

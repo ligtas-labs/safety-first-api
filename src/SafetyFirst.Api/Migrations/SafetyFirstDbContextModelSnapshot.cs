@@ -677,6 +677,23 @@ namespace SafetyFirst.Api.Migrations
                     b.ToTable("courses");
                 });
 
+            modelBuilder.Entity("SafetyFirst.Api.Features.Courses.TeacherCourseAssignment", b =>
+                {
+                    b.Property<Guid>("TeacherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("teacher_id");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("course_id");
+
+                    b.HasKey("TeacherId", "CourseId");
+
+                    b.HasIndex("CourseId");
+
+                    b.ToTable("teacher_course_assignments");
+                });
+
             modelBuilder.Entity("SafetyFirst.Api.Features.Identity.UserAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1073,6 +1090,25 @@ namespace SafetyFirst.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Organization");
+                });
+
+            modelBuilder.Entity("SafetyFirst.Api.Features.Courses.TeacherCourseAssignment", b =>
+                {
+                    b.HasOne("SafetyFirst.Api.Features.Courses.Course", "Course")
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SafetyFirst.Api.Features.Organizations.OrganizationMembership", "Membership")
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Course");
+
+                    b.Navigation("Membership");
                 });
 
             modelBuilder.Entity("SafetyFirst.Api.Features.Organizations.OrganizationMembership", b =>
