@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SafetyFirst.Api.Data;
 using Xunit;
 
 namespace SafetyFirst.Api.Tests;
@@ -200,6 +203,47 @@ public sealed class OrganizationEndpointTests
             Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PostAsJsonAsync(
                 "/api/organization/invitations/accept", new { token = replacement })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await fixture.Client.GetAsync("/api/organization/directory")).StatusCode);
+    }
+
+    [LocalPostgresFact]
+    public async Task Manager_invitation_expiration_and_concurrent_acceptance_preserve_school_isolation()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var school = await fixture.AddOrganizationAsync();
+        var (otherManager, otherSchool) = await fixture.AddManagerAsync();
+        var invitee = Guid.NewGuid().ToString();
+        var address = new { email = invitee + "@example.test" };
+        const string accept = "/api/organization/invitations/accept";
+        var send = $"/api/organization/{school}/manager-invitations";
+
+        fixture.SignIn("platform-admin-fixture");
+        Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(send, address)).StatusCode);
+        var expiredToken = fixture.Delivery.Code;
+        await using var scope = fixture.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+        await db.TeacherInvitations.Where(i => i.OrganizationId == school && i.Email == address.email)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+        var expired = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/manager-invitations?status=expired");
+        Assert.Contains(expired.GetProperty("items").EnumerateArray(), item => item.GetProperty("email").GetString() == address.email);
+        fixture.SignIn(invitee);
+        Assert.Equal(HttpStatusCode.BadRequest, (await fixture.Client.PostAsJsonAsync(accept, new { token = expiredToken })).StatusCode);
+
+        fixture.SignIn("platform-admin-fixture");
+        Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(send, address)).StatusCode);
+        var current = new { token = fixture.Delivery.Code };
+        fixture.SignIn(otherManager);
+        Assert.Equal(HttpStatusCode.BadRequest, (await fixture.Client.PostAsJsonAsync(accept, current)).StatusCode);
+
+        fixture.SignIn(invitee);
+        var attempts = await Task.WhenAll(fixture.Client.PostAsJsonAsync(accept, current), fixture.Client.PostAsJsonAsync(accept, current));
+        Assert.All(attempts, result => Assert.Equal(HttpStatusCode.NoContent, result.StatusCode));
+        Assert.Equal(1, await db.Memberships.CountAsync(m => m.OrganizationId == school && m.IsManager));
+        var details = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/details");
+        Assert.Equal(school, details.GetProperty("id").GetGuid());
+
+        fixture.SignIn(otherManager);
+        details = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/organization/details");
+        Assert.Equal(otherSchool, details.GetProperty("id").GetGuid());
     }
 
     [LocalPostgresFact]
