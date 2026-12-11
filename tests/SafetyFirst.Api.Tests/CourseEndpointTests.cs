@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using SafetyFirst.Api.Validation;
 using Xunit;
 
 namespace SafetyFirst.Api.Tests;
@@ -8,6 +9,27 @@ namespace SafetyFirst.Api.Tests;
 [Collection(ApiTestHost.CollectionName)]
 public sealed class CourseEndpointTests
 {
+    [LocalPostgresFact]
+    public async Task Course_title_limit_applies_to_creation_and_edits()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        await fixture.AddManagerAsync();
+        var client = fixture.Client;
+        var valid = new string('A', FieldLengths.CourseTitle);
+        var tooLong = valid + "B";
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync("/api/courses", new { title = tooLong })).StatusCode);
+        var created = await client.PostAsJsonAsync("/api/courses", new { title = valid });
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var course = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var path = $"/api/courses/{course.GetProperty("id").GetGuid()}";
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PatchAsJsonAsync(path, new { title = tooLong })).StatusCode);
+        var items = await client.GetFromJsonAsync<JsonElement>("/api/courses");
+        Assert.Equal(valid, Assert.Single(items.EnumerateArray()).GetProperty("title").GetString());
+    }
+
     [LocalPostgresFact]
     public async Task Course_and_bulk_assignments_allow_shared_courses_with_private_class_lists()
     {

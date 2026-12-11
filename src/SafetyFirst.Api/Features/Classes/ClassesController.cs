@@ -11,6 +11,7 @@ using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Courses;
 using SafetyFirst.Api.Features.Identity;
 using SafetyFirst.Api.Features.Organizations;
+using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Classes;
 
@@ -387,12 +388,12 @@ public sealed record CreateClass(
     Guid? CourseId,
     DateOnly? StartsOn,
     DateOnly? EndsOn,
-    [StringLength(40)] string? StubCode);
+    [StringLength(FieldLengths.ClassStub)] string? StubCode);
 
 public sealed record UpdateClass(
     DateOnly? StartsOn,
     DateOnly? EndsOn,
-    [StringLength(40)] string? StubCode) : IValidatableObject
+    [StringLength(FieldLengths.ClassStub)] string? StubCode) : IValidatableObject
 {
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -402,7 +403,7 @@ public sealed record UpdateClass(
     }
 }
 
-public sealed record ClassCode([Required, StringLength(64)] string Code);
+public sealed record ClassCode([Required, StringLength(FieldLengths.ClassCode)] string Code);
 
 public sealed record RepublishClass(DateOnly? EndsOn);
 

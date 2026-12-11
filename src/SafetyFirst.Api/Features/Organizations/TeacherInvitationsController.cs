@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Data;
+using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Organizations;
 
@@ -47,7 +48,7 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
     public async Task<IActionResult> Catalog(CancellationToken ct,
         [FromQuery, Range(0, int.MaxValue)] int offset = 0,
         [FromQuery, Range(1, 50)] int limit = 10,
-        [FromQuery, StringLength(160)] string? search = null,
+        [FromQuery, StringLength(FieldLengths.Search)] string? search = null,
         [FromQuery, RegularExpression("^(pending|accepted|expired|revoked)$")] string? status = null)
     {
         if (!User.IsSuperadmin(config)) return Forbid();
@@ -343,6 +344,6 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
     private static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }
 
-public sealed record InvitationAddress([Required, EmailAddress, StringLength(254)] string Email);
-public sealed record ModeratorInvitationAddress([Required, EmailAddress, StringLength(254)] string Email, Guid? ReplacesModeratorId);
+public sealed record InvitationAddress([Required, EmailAddress, StringLength(FieldLengths.Email)] string Email);
+public sealed record ModeratorInvitationAddress([Required, EmailAddress, StringLength(FieldLengths.Email)] string Email, Guid? ReplacesModeratorId);
 public sealed record InvitationCode([Required, StringLength(64, MinimumLength = 64)] string Token);

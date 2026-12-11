@@ -6,6 +6,7 @@ using Npgsql;
 using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Classes;
 using SafetyFirst.Api.Features.Organizations;
+using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Courses;
 
@@ -35,7 +36,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
     public async Task<IActionResult> Catalog(CancellationToken ct,
         [FromQuery, Range(0, int.MaxValue)] int offset = 0,
         [FromQuery, Range(1, 50)] int limit = 10,
-        [FromQuery, StringLength(160)] string? search = null,
+        [FromQuery, StringLength(FieldLengths.Search)] string? search = null,
         [FromQuery, RegularExpression("^(all|with-classes|without-classes)$")] string activity = "all",
         [FromQuery, RegularExpression("^(title|code|classes)$")] string sort = "title",
         [FromQuery, RegularExpression("^(asc|desc)$")] string direction = "asc",
@@ -183,7 +184,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
         string.IsNullOrWhiteSpace(code) ? null : code.Trim().ToUpperInvariant();
 }
 
-public sealed record CourseDetails([Required, StringLength(160)] string Title, [StringLength(40)] string? Code);
+public sealed record CourseDetails([Required, StringLength(FieldLengths.CourseTitle)] string Title, [StringLength(FieldLengths.CourseCode)] string? Code);
 
 
 public sealed record CourseCatalogItem(Guid Id, string Title, string? Code, int ActiveClassCount, bool Unpublished);

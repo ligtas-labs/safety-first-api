@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.EntityFrameworkCore;
 using SafetyFirst.Api.Features.Identity;
+using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Organizations;
 
@@ -12,8 +13,8 @@ public sealed class Organization
     [Column("id")] public Guid Id { get; set; }
     [Column("disabled_at")] public DateTimeOffset? DisabledAt { get; set; }
     [Column("join_code_prefix"), MaxLength(3)] public string? JoinCodePrefix { get; set; }
-    [Column("name"), MaxLength(160)] public required string Name { get; set; }
-    [Column("description"), MaxLength(2000)] public required string Description { get; set; }
+    [Column("name"), MaxLength(FieldLengths.OrganizationName)] public required string Name { get; set; }
+    [Column("description"), MaxLength(FieldLengths.OrganizationDescription)] public required string Description { get; set; }
 }
 
 [Table("organization_memberships")]

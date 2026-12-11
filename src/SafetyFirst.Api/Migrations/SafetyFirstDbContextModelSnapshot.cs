@@ -659,10 +659,15 @@ namespace SafetyFirst.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
-                    b.Property<string>("Title")
-                        .IsRequired()
+                    b.Property<string>("OriginalTitle")
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)")
+                        .HasColumnName("original_title");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
                         .HasColumnName("title");
 
                     b.Property<DateTimeOffset?>("UnpublishedAt")

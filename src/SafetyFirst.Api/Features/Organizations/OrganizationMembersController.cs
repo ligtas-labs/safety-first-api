@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SafetyFirst.Api.Data;
+using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Organizations;
 
@@ -18,7 +19,7 @@ public sealed class OrganizationMembersController(SafetyFirstDbContext db) : Con
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct,
         [FromQuery, Range(0, int.MaxValue)] int offset = 0, [FromQuery, Range(1, 50)] int limit = 10,
-        [FromQuery, StringLength(160)] string? search = null,
+        [FromQuery, StringLength(FieldLengths.Search)] string? search = null,
         [FromQuery, RegularExpression("^(teacher|student|manager)$")] string? role = null,
         [FromQuery, RegularExpression("^(active|inactive)$")] string? status = null,
         [FromQuery, RegularExpression("^(name|joined|role|status)$")] string sort = "name",

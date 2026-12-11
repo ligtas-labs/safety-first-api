@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Organizations;
+using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Identity;
 
@@ -119,7 +120,7 @@ public sealed class AccountController(SafetyFirstDbContext db, IConfiguration co
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record StudentRegistration(Guid OrganizationId, [Required, StringLength(120)] string DisplayName);
+public sealed record StudentRegistration(Guid OrganizationId, [Required, StringLength(FieldLengths.DisplayName)] string DisplayName);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record ProfileUpdate([Required, StringLength(120)] string DisplayName);
+public sealed record ProfileUpdate([Required, StringLength(FieldLengths.DisplayName)] string DisplayName);

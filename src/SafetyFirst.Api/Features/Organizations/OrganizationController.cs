@@ -6,6 +6,7 @@ using Npgsql;
 using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Classes;
 using SafetyFirst.Api.Features.Identity;
+using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Organizations;
 
@@ -26,7 +27,7 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
     [HttpGet("catalog")]
     public async Task<IActionResult> Catalog(CancellationToken ct,
         [FromQuery, Range(0, int.MaxValue)] int offset = 0, [FromQuery, Range(1, 50)] int limit = 10,
-        [FromQuery, StringLength(160)] string? search = null,
+        [FromQuery, StringLength(FieldLengths.Search)] string? search = null,
         [FromQuery, RegularExpression("^(active|disabled)$")] string? status = null,
         [FromQuery, RegularExpression("^(name|created|status)$")] string sort = "name",
         [FromQuery, RegularExpression("^(asc|desc)$")] string direction = "asc")
@@ -196,7 +197,7 @@ public sealed class OrganizationController(SafetyFirstDbContext db, IConfigurati
     }
 }
 
-public sealed record OrganizationDetails([Required, StringLength(160)] string Name, [StringLength(2000)] string Description,
+public sealed record OrganizationDetails([Required, StringLength(FieldLengths.OrganizationName)] string Name, [StringLength(FieldLengths.OrganizationDescription)] string Description,
     [RegularExpression("^[A-Za-z]{2,3}$")] string? JoinCodePrefix = null);
 
 public sealed record OrganizationStatus(bool Disabled);

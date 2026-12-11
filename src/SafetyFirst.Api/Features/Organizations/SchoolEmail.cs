@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Mail;
+using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Organizations;
 
@@ -17,7 +18,7 @@ internal static class SchoolEmail
     });
 
     public static bool IsRecipientAddress(string? address) =>
-        address is { Length: > 0 and <= 254 }
+        address is { Length: > 0 and <= FieldLengths.Email }
         && MailAddress.TryCreate(address, out var mailbox)
         && mailbox.Address == address && mailbox.Host.Contains('.');
 

@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.EntityFrameworkCore;
 using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Organizations;
+using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Courses;
 
@@ -12,8 +13,9 @@ public sealed class Course
 {
     [Column("id")] public Guid Id { get; set; }
     [Column("organization_id")] public Guid OrganizationId { get; set; }
-    [Column("title"), MaxLength(160)] public required string Title { get; set; }
-    [Column("code"), MaxLength(40)] public string? Code { get; set; }
+    [Column("title"), MaxLength(FieldLengths.CourseTitle)] public required string Title { get; set; }
+    [Column("original_title"), MaxLength(FieldLengths.ExtraLarge)] public string? OriginalTitle { get; set; }
+    [Column("code"), MaxLength(FieldLengths.CourseCode)] public string? Code { get; set; }
 
     [Column("unpublished_at")] public DateTimeOffset? UnpublishedAt { get; set; }
 
