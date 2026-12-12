@@ -238,7 +238,7 @@ public sealed class OrganizationEndpointTests
     }
 
     [LocalPostgresFact]
-    public async Task Declined_request_notifies_the_applicant()
+    public async Task Pending_request_can_be_retried_but_declined_request_returns_conflict()
     {
         await using var fixture = await ApiTestHost.StartAsync();
         var (moderator, school) = await fixture.AddManagerAsync();
@@ -246,11 +246,18 @@ public sealed class OrganizationEndpointTests
         const string requests = "/api/organization/teacher-requests";
         fixture.SignIn(teacher);
         Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(requests, new { organizationId = school })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Client.PostAsJsonAsync(requests, new { organizationId = school })).StatusCode);
         fixture.SignIn(moderator);
         var list = await fixture.Client.GetFromJsonAsync<JsonElement>(requests);
         var teacherId = list[0].GetProperty("userId").GetGuid();
         Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync($"{requests}/{teacherId}", new { approved = false })).StatusCode);
         Assert.Equal(teacher + "@example.test", fixture.Delivery.Recipient);
+        Assert.Equal("teacher-request-declined", fixture.Delivery.Alias);
+        fixture.SignIn(teacher);
+        var retry = await fixture.Client.PostAsJsonAsync(requests, new { organizationId = school });
+        Assert.Equal(HttpStatusCode.Conflict, retry.StatusCode);
+        var problem = await retry.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("This request was declined", problem.GetProperty("detail").GetString());
         Assert.Equal("teacher-request-declined", fixture.Delivery.Alias);
     }
 

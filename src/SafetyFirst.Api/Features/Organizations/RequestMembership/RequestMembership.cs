@@ -33,6 +33,9 @@ public sealed partial class TeacherRequestsController
             db.Add(user);
         }
         var request = await db.TeacherJoinRequests.FindAsync([input.OrganizationId, user.Id], ct);
+        if (request?.Status == "declined")
+            return Problem(statusCode: StatusCodes.Status409Conflict,
+                detail: "This request was declined. Contact your organization moderator.");
         if (request is not null) return Ok();
         db.TeacherJoinRequests.Add(new TeacherJoinRequest { OrganizationId = input.OrganizationId, UserId = user.Id });
         try { await db.SaveChangesAsync(ct); }
