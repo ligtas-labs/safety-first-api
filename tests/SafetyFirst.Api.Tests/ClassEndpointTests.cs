@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Xunit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SafetyFirst.Api.Data;
+using Xunit;
 
 namespace SafetyFirst.Api.Tests;
 
@@ -16,9 +16,13 @@ public sealed class ClassEndpointTests
     {
         await using var fixture = await ApiTestHost.StartAsync();
         var client = fixture.Client;
-        var (teacher, organizationId) = await fixture.AddManagerAsync();
+        var (manager, organizationId) = await fixture.AddManagerAsync();
         var today = ApiTestHost.Today;
         var initialCourseId = await fixture.AddCourseAsync("Class A");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/classes",
+            new { courseId = initialCourseId, startsOn = today, endsOn = today })).StatusCode);
+        var teacher = await fixture.InviteTeacherAsync(manager);
+        fixture.SignIn(teacher);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes",
             new { name = "Unlinked class", term = "1" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/classes", new { courseId = initialCourseId })).StatusCode);
@@ -28,7 +32,8 @@ public sealed class ClassEndpointTests
         var approvedStudent = await fixture.AddStudentAsync(organizationId, "Sam");
         var request = await fixture.ApproveEnrollmentAsync(teacher, approvedStudent, classroom);
         var learnerInCampus = await fixture.AddStudentAsync(organizationId, "New learner");
-        var invitedSubject = await fixture.InviteTeacherAsync(teacher);
+        var invitedSubject = await fixture.InviteTeacherAsync(manager);
+        fixture.SignIn(teacher);
         await using var scope = fixture.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
         var expired = new { courseId = initialCourseId, startsOn = today.AddDays(-7), endsOn = today.AddDays(-1) };
@@ -57,7 +62,11 @@ public sealed class ClassEndpointTests
         Assert.Equal(changes.startsOn, editedClass.GetProperty("startsOn").Deserialize<DateOnly>());
         Assert.Equal(changes.endsOn, editedClass.GetProperty("endsOn").Deserialize<DateOnly>());
         Assert.Equal("750", editedClass.GetProperty("stubCode").GetString());
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(classPath + "/archive", null)).StatusCode);
+        var archives = await Task.WhenAll(
+            client.PostAsync(classPath + "/archive", null),
+            client.PostAsync(classPath + "/archive", null));
+        Assert.Single(archives, response => response.StatusCode == HttpStatusCode.NoContent);
+        Assert.Single(archives, response => response.StatusCode == HttpStatusCode.NotFound);
         Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/classes")).GetArrayLength());
         Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync(classPath, changes)).StatusCode);
         Assert.True(await db.Set<SafetyFirst.Api.Features.Classes.Enrollment>().AnyAsync(e => e.Id == request && e.Status == "approved"));
@@ -90,8 +99,10 @@ public sealed class ClassEndpointTests
             new { stubCode = " section-a " })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/classes",
             new { courseId = initialCourseId, startsOn = today, endsOn = today.AddDays(7), stubCode = "SECTION-A" })).StatusCode);
+        fixture.SignIn(manager);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync($"/api/courses/{initialCourseId}",
             new { title = "Renamed course" })).StatusCode);
+        fixture.SignIn(teacher);
         var renamedClasses = (await client.GetFromJsonAsync<JsonElement>("/api/classes")).EnumerateArray().ToArray();
         var renamed = Assert.Single(renamedClasses, row => row.GetProperty("id").GetGuid() == classId);
         Assert.Equal("Renamed course", renamed.GetProperty("name").GetString());

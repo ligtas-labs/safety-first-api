@@ -18,9 +18,9 @@ safety-first-api/
 │   └── deployment.md                     # Release, verification, and rollback runbook
 ├── src/                                  # Application source
 │   └── SafetyFirst.Api/                  # ASP.NET Core API project
-│       ├── Features/                     # Feature-owned endpoints and related code
+│       ├── Features/                     # Domain folders with one folder per action
 │       │   └── Health/                   # Database readiness feature
-│       │       └── HealthController.cs   # Handles GET /health/ready
+│       │       └── CheckReadiness/HealthController.cs   # Handles GET /health/ready
 │       ├── Properties/                   # Local run settings
 │       │   └── launchSettings.json       # Development HTTP and HTTPS launch profiles
 │       ├── Program.cs                    # API entry point and service registration
@@ -51,11 +51,22 @@ For new API behavior, start with a request and expected status, response contrac
 
 ## Code organization
 
-Keep a controller, request and response models, and workflow-specific services together under `src/SafetyFirst.Api/Features/<Feature>/`. Keep `Program.cs` focused on startup and dependency registration. Shared database configuration lives under `Data/`. EF Core stores migration files under `Migrations/`. See the [migration workflow](docs/migrations.md) for review and deployment steps.
+Put each HTTP action under `src/SafetyFirst.Api/Features/<Feature>/<Action>/`. Keep the action, request validation and response records together. Give each action its own input contract. Use `<Action>Request.cs` for input and `<Action>Response.cs` for output beside the action. Routes with only path parameters or empty responses do not need empty records. MVC combines partial controller declarations at compile time, so route prefixes, dependencies and shared policies stay in the feature-local `Shared/` folder. Put only cross-feature infrastructure and contracts such as `PagedResult<T>` in `Common/`. Keep `Program.cs` focused on startup and dependency registration. Shared database configuration lives under `Data/`. EF Core stores migration files under `Migrations/`. See the [migration workflow](docs/migrations.md) for review and deployment steps.
 
 Use PascalCase for C# types and methods, camelCase for locals and parameters, and the `Async` suffix for async methods. Keep business rules independent of HTTP and storage details. The solution currently contains one project. If separate Domain, Application or Infrastructure projects become necessary, keep dependencies pointing inward and justify the split in the implementing change.
 
 Reference: [Maintainable .NET solution structure](https://dev.to/mashrulhaque/how-to-design-a-maintainable-net-solution-structure-for-growing-teams-284n).
+
+## C# formatting
+
+Use the .NET 10 SDK from the repository root. The root `.editorconfig` defines indentation, brace placement, and naming suggestions for editors. Run these commands to apply formatting and verify it locally:
+
+```sh
+dotnet format whitespace SafetyFirst.slnx --exclude src/SafetyFirst.Api/Migrations/
+dotnet format whitespace SafetyFirst.slnx --exclude src/SafetyFirst.Api/Migrations/ --verify-no-changes
+```
+
+The container workflow checks C# whitespace formatting before building the image. EF Core migration files are excluded. Review the diff before committing formatter changes.
 
 ## Pull request checklist
 
