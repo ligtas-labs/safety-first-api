@@ -21,6 +21,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Features/Organizations/Assets/safety-first-icon.png" LogicalName="SafetyFirst.EmailLogo" />
+    <EmbeddedResource Include="Common/Email/Templates/*.html" LogicalName="Email.%(Filename).html" />
   </ItemGroup>
 </Project>

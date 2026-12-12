@@ -1,3 +1,4 @@
+using SafetyFirst.Api.Common.Email;
 using Microsoft.EntityFrameworkCore;
 using SafetyFirst.Api;
 using SafetyFirst.Api.Data;
@@ -45,6 +46,7 @@ public partial class Program
         builder.Services.AddNeonAuthentication(builder.Configuration);
         builder.Services.AddApiRateLimiting(builder.Configuration);
         builder.Services.AddHttpClient();
+        builder.Services.AddScoped<IEmailService, ResendEmailService>();
         builder.Services.AddControllers();
         builder.Services.AddOpenApi(options =>
         {

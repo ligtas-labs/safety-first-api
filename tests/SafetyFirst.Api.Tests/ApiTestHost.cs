@@ -36,7 +36,7 @@ internal sealed class ApiTestHost(
     public TestUserInfoHandler UserInfo { get; } = userInfo;
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
 
-    public static async Task<ApiTestHost> StartAsync(string webOrigin = "https://web.example.test", string environment = "Testing", string fromEmail = "school@example.test", string? invitationTemplateId = null)
+    public static async Task<ApiTestHost> StartAsync(string webOrigin = "https://web.example.test", string environment = "Testing", string fromEmail = "school@example.test", string? invitationTemplateId = null, string? resetTemplateId = null)
     {
         var port = ushort.Parse(Environment.GetEnvironmentVariable(LocalPostgresFactAttribute.PortVariable)!);
         var connection = $"Host=127.0.0.1;Port={port};Database=safetyfirst_test;Username=safetyfirst_test;Password=safetyfirst_test";
@@ -60,6 +60,7 @@ internal sealed class ApiTestHost(
             ["RESEND_FROM_EMAIL"] = fromEmail,
             ["WebOrigin"] = webOrigin,
             ["RESEND_INVITATION_TEMPLATE_ID"] = invitationTemplateId,
+            ["RESEND_PASSWORD_RESET_TEMPLATE_ID"] = resetTemplateId,
             ["PlatformAdministration:SuperadminSubjects:0"] = "platform-admin-fixture",
             ["ConnectionStrings:DefaultConnection"] = connection,
             ["NEON_AUTH_BASE_URL"] = Issuer + "/test/auth"
@@ -291,9 +292,9 @@ internal sealed class ApiTestHost(
             Template = message.TryGetProperty("template", out var template) ? template : null;
             Logo = message.TryGetProperty("attachments", out var attachments) ? attachments[0] : null;
             Recipient = message.GetProperty("to")[0].GetString();
-            var invitationContent = Template?.GetProperty("variables").GetProperty("INVITATION_URL").GetString()
-                ?? (message.TryGetProperty("text", out var text) ? text.GetString() : null);
-            Code = invitationContent?.Split("#token=").ElementAtOrDefault(1);
+            var invitationContent = Template is { } templateData && templateData.GetProperty("variables").TryGetProperty("INVITATION_URL", out var url)
+                ? url.GetString() : Html;
+            Code = invitationContent?.Split("#token=").ElementAtOrDefault(1)?.Split('"')[0];
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
     }

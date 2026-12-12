@@ -185,7 +185,7 @@ Provision teachers operationally. Create and verify the person in the intended N
 
 POST /api/organization creates an organization and its manager membership atomically. Use PATCH /api/organization and GET /api/organization/directory as that manager. POST /api/organization/invitations takes an email and uses Resend with the server-side RESEND_API_KEY and RESEND_FROM_EMAIL. The web invitation link carries the token in the fragment. POST /api/organization/invitations/accept takes that token. Invitations expire after three days. Configure and test email delivery separately in each environment.
 
-To edit invitation email styling in Resend, create a template from [invitation.html](docs/email/invitation.html). Add `ORGANIZATION_NAME`, `INVITATION_ROLE`, and `INVITATION_URL` as text variables. Publish the template, copy its ID to `RESEND_INVITATION_TEMPLATE_ID`, and restart the API. Keep `cid:safety-first-logo` in the image source to use the attached Safety First icon. An empty template ID uses the built-in email. Verification emails use their existing layout.
+See the [Resend template setup and variable list](src/SafetyFirst.Api/Common/Email/README.md).
 
 
 Create a course with POST /api/courses (non-blank title, optional code), then create a class offering with POST /api/classes (courseId, startsOn, endsOn, optional stubCode). A nonblank stub code is unique within its course, including archived offerings. Stub codes are trimmed and normalized to uppercase. Create and edit return 409 when the code is already in use. Class titles are read from the linked course. The owning teacher can issue or renew a code with POST /api/classes/{classId}/join-code or replace it with ?replace=true. A replaced or expired code cannot be used. A class must remain active for its code to work.
@@ -220,6 +220,6 @@ For a coordinated release, verify the API and the matching Neon Auth configurati
 
 Set `PlatformAdministration__SuperadminSubjects__0` to the first platform superadmin’s verified Neon Auth subject. Additional entries use consecutive numeric suffixes. The value belongs in the API runtime configuration.
 
-Set `WebOrigin` to the HTTPS web deployment and configure `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. The sender must be verified in Resend. The web deployment serves the email logo at `/safety-first-icon.png`.
+Set `WebOrigin` to the HTTPS web deployment and configure `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. The sender must be verified in Resend. The templates use a Resend-hosted logo.
 
 After deploying the API and web to development, register `https://<api-host>/api/auth/email-webhook` with the development Neon Auth instance and subscribe to `send.otp` and `send.magic_link`. Send a verification message and a password reset to a test mailbox and verify delivery before configuring any other branch. Neon replaces default delivery for subscribed events. See the [Neon Auth webhook guide](https://neon.com/docs/auth/guides/webhooks).

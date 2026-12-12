@@ -1,6 +1,5 @@
+using SafetyFirst.Api.Common.Email;
 using System.Globalization;
-using System.Net;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -8,13 +7,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
-using SafetyFirst.Api.Features.Organizations;
 
 namespace SafetyFirst.Api.Features.Identity;
 
 [AllowAnonymous, ApiController, Route("api/auth/email-webhook")]
 public sealed class AuthEmailController(IOptionsMonitor<JwtBearerOptions> authentication,
-    IConfiguration config, IHttpClientFactory http) : ControllerBase
+    IEmailService mail) : ControllerBase
 {
     [HttpPost, RequestSizeLimit(32768)]
     public async Task<IActionResult> Send(CancellationToken ct)
@@ -66,50 +64,34 @@ public sealed class AuthEmailController(IOptionsMonitor<JwtBearerOptions> authen
             var type = message.GetProperty("event_type").GetString();
             var recipient = message.GetProperty("user").GetProperty("email").GetString();
             var eventId = message.GetProperty("event_id").GetString();
-            if (recipient is null || !SchoolEmail.IsRecipientAddress(recipient)
+            if (recipient is null || !ResendEmailService.IsRecipientAddress(recipient)
                 || string.IsNullOrWhiteSpace(eventId) || eventId.Length > 128) return BadRequest();
-            email = type switch
+            var otp = type == "send.otp";
+            var purpose = data.TryGetProperty(otp ? "otp_type" : "link_type", out var field) ? field.GetString() : null;
+            var (name, title) = purpose switch
             {
-                "send.otp" when data.GetProperty("otp_code").GetString() is { Length: 6 } code
-                    && code.All(char.IsAsciiDigit) => new(eventId, recipient, "Your Safety First code",
-                        $"Your Safety First code is {code}.", $"<p>Your Safety First code is <strong>{code}</strong>.</p>"),
-                "send.magic_link" when Uri.TryCreate(data.GetProperty("link_url").GetString(), UriKind.Absolute, out var link)
-                    && link.Scheme == "https" => new(eventId, recipient, "Your Safety First account link",
-                        $"Open your Safety First account link: {link.AbsoluteUri}",
-                        $"""<p><a href="{WebUtility.HtmlEncode(link.AbsoluteUri)}">Open your Safety First account link</a></p>"""),
+                "email-verification" => ("email-verification", "Verify your email"),
+                "forget-password" => ("password-reset", "Reset your password"),
+                "sign-in" or null => ("sign-in", "Sign in to Safety First"),
                 _ => throw new JsonException()
             };
+            var subject = title + " | Safety First";
+            EmailMessage content = type switch
+            {
+                "send.otp" when data.GetProperty("otp_code").GetString() is { Length: 6 } code
+                    && code.All(char.IsAsciiDigit) => new(name + "-code", subject, new() { ["OTP_CODE"] = code }),
+                "send.magic_link" when Uri.TryCreate(data.GetProperty("link_url").GetString(), UriKind.Absolute, out var link)
+                    && link.Scheme == "https" => new(name == "sign-in" ? "magic-link" : name, subject, new() { ["LINK_URL"] = link.AbsoluteUri }),
+                _ => throw new JsonException()
+            };
+            email = new(eventId, recipient, content);
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
         {
             return BadRequest();
         }
 
-        var apiKey = config["RESEND_API_KEY"];
-        var from = config["RESEND_FROM_EMAIL"];
-        if (string.IsNullOrWhiteSpace(apiKey) || !System.Net.Mail.MailAddress.TryCreate(from, out _))
-            return StatusCode(503);
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-        request.Headers.Add("Idempotency-Key", $"auth-email/{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(email.Id)))}");
-        request.Content = JsonContent.Create(new
-        {
-            from,
-            to = new[] { email.Recipient },
-            subject = email.Subject,
-            text = email.Text,
-            html = SchoolEmail.InlineHeader() + email.Html,
-            attachments = new[] { SchoolEmail.InlineLogo }
-        });
-        try
-        {
-            using var client = http.CreateClient();
-            using var response = await client.SendAsync(request, ct);
-            return response.IsSuccessStatusCode ? Ok() : StatusCode(503);
-        }
-        catch (HttpRequestException) { return StatusCode(503); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return StatusCode(503); }
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(email.Id)));
+        return await mail.SendAsync(email.Recipient, email.Content, $"auth-email/{hash}", ct) ? Ok() : StatusCode(503);
     }
-
 }

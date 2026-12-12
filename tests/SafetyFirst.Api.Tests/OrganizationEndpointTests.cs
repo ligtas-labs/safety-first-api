@@ -12,7 +12,7 @@ namespace SafetyFirst.Api.Tests;
 public sealed class OrganizationEndpointTests
 {
     [LocalPostgresFact]
-    public async Task Configured_invitation_template_receives_variables_and_logo()
+    public async Task Configured_invitation_template_receives_variables_without_attachments()
     {
         await using var fixture = await ApiTestHost.StartAsync(invitationTemplateId: "account-invitation");
         var (manager, _) = await fixture.AddManagerAsync();
@@ -28,7 +28,7 @@ public sealed class OrganizationEndpointTests
         Assert.Equal("Campus", variables.GetProperty("ORGANIZATION_NAME").GetString());
         Assert.Equal("Teacher", variables.GetProperty("INVITATION_ROLE").GetString());
         Assert.StartsWith("https://web.example.test/invite#token=", variables.GetProperty("INVITATION_URL").GetString());
-        Assert.Equal("safety-first-logo", fixture.Delivery.Logo?.GetProperty("content_id").GetString());
+        Assert.Null(fixture.Delivery.Logo);
 
         var school = await fixture.AddOrganizationAsync();
         fixture.SignIn("platform-admin-fixture");
@@ -40,7 +40,7 @@ public sealed class OrganizationEndpointTests
     }
 
     [LocalPostgresFact]
-    public async Task Invitation_preview_prefills_only_for_a_valid_link_and_email_embeds_the_logo()
+    public async Task Invitation_preview_prefills_only_for_a_valid_link_and_email_uses_the_hosted_logo()
     {
         await using var fixture = await ApiTestHost.StartAsync("http://localhost:5173", "Development");
         var (manager, _) = await fixture.AddManagerAsync();
@@ -48,10 +48,8 @@ public sealed class OrganizationEndpointTests
         const string email = "prefilled@example.test";
         Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync("/api/organization/invitations", new { email })).StatusCode);
         var token = fixture.Delivery.Code;
-        Assert.Contains("cid:safety-first-logo", fixture.Delivery.Html);
-        var logo = fixture.Delivery.Logo!.Value;
-        Assert.Equal("safety-first-logo", logo.GetProperty("content_id").GetString());
-        Assert.StartsWith("iVBORw0KGgo", logo.GetProperty("content").GetString());
+        Assert.Contains("https://resend-attachments.s3.amazonaws.com/", fixture.Delivery.Html);
+        Assert.Null(fixture.Delivery.Logo);
 
         fixture.Client.DefaultRequestHeaders.Authorization = null;
         const string preview = "/api/organization/invitations/preview";
@@ -224,6 +222,40 @@ public sealed class OrganizationEndpointTests
     }
 
     [LocalPostgresFact]
+    public async Task Published_reset_template_preserves_the_signed_link()
+    {
+        await using var fixture = await ApiTestHost.StartAsync(resetTemplateId: "password-reset");
+        const string payload = """
+            {"event_id":"reset","event_type":"send.magic_link","user":{"email":"otp@example.test"},"event_data":{"link_type":"forget-password","link_url":"https://auth.example.test/?a=1&b=2"}}
+            """;
+        using var signed = fixture.AuthEmailWebhook(payload);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Client.SendAsync(signed)).StatusCode);
+        Assert.Null(fixture.Delivery.Html);
+        Assert.Null(fixture.Delivery.Logo);
+        var template = fixture.Delivery.Template!.Value;
+        Assert.Equal("password-reset", template.GetProperty("id").GetString());
+        Assert.Equal("https://auth.example.test/?a=1&b=2", template.GetProperty("variables").GetProperty("LINK_URL").GetString());
+    }
+
+    [LocalPostgresFact]
+    public async Task Declined_request_notifies_the_applicant()
+    {
+        await using var fixture = await ApiTestHost.StartAsync();
+        var (moderator, school) = await fixture.AddManagerAsync();
+        var teacher = Guid.NewGuid().ToString();
+        const string requests = "/api/organization/teacher-requests";
+        fixture.SignIn(teacher);
+        Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(requests, new { organizationId = school })).StatusCode);
+        fixture.SignIn(moderator);
+        var list = await fixture.Client.GetFromJsonAsync<JsonElement>(requests);
+        var teacherId = list[0].GetProperty("userId").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync($"{requests}/{teacherId}", new { approved = false })).StatusCode);
+        Assert.Equal(teacher + "@example.test", fixture.Delivery.Recipient);
+        Assert.Contains("Your request was declined", fixture.Delivery.Html);
+        Assert.DoesNotContain("{{{", fixture.Delivery.Html);
+    }
+
+    [LocalPostgresFact]
     public async Task Signed_auth_email_is_branded_and_unsigned_requests_are_rejected()
     {
         await using var fixture = await ApiTestHost.StartAsync("http://localhost:5173", "Development");
@@ -233,8 +265,31 @@ public sealed class OrganizationEndpointTests
         using var request = fixture.AuthEmailWebhook(payload);
         Assert.Equal(HttpStatusCode.OK, (await fixture.Client.SendAsync(request)).StatusCode);
         Assert.Equal("otp@example.test", fixture.Delivery.Recipient);
-        Assert.Contains("cid:safety-first-logo", fixture.Delivery.Html);
-        Assert.Equal("safety-first-logo", fixture.Delivery.Logo?.GetProperty("content_id").GetString());
+        Assert.Contains("https://resend-attachments.s3.amazonaws.com/", fixture.Delivery.Html);
+        Assert.Null(fixture.Delivery.Logo);
+        Assert.Contains("123456", fixture.Delivery.Html);
+        foreach (var (purpose, title) in new[] { ("sign-in", "Sign in to Safety First"), ("email-verification", "Verify your email"), ("forget-password", "Reset your password") })
+        {
+            foreach (var otp in new[] { true, false })
+            {
+                var body = JsonSerializer.Serialize(new
+                {
+                    event_id = Guid.NewGuid().ToString(),
+                    event_type = otp ? "send.otp" : "send.magic_link",
+                    user = new { email = "otp@example.test" },
+                    event_data = new Dictionary<string, string>
+                    {
+                        [otp ? "otp_type" : "link_type"] = purpose,
+                        [otp ? "otp_code" : "link_url"] = otp ? "012345" : "https://auth.example.test/?a=1&b=2"
+                    }
+                });
+                using var signed = fixture.AuthEmailWebhook(body);
+                Assert.Equal(HttpStatusCode.OK, (await fixture.Client.SendAsync(signed)).StatusCode);
+                Assert.Contains(title, fixture.Delivery.Html);
+                Assert.Contains(otp ? "012345" : "https://auth.example.test/?a=1&amp;b=2", fixture.Delivery.Html);
+                Assert.DoesNotContain("{{{", fixture.Delivery.Html);
+            }
+        }
         using var unsigned = new StringContent(payload, System.Text.Encoding.UTF8, "application/json");
         Assert.Equal(HttpStatusCode.Unauthorized, (await fixture.Client.PostAsync("/api/auth/email-webhook", unsigned)).StatusCode);
     }
@@ -250,6 +305,7 @@ public sealed class OrganizationEndpointTests
         fixture.SignIn(teacher);
         Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(requests, new { organizationId = school })).StatusCode);
         Assert.Equal(manager + "@example.test", fixture.Delivery.Recipient);
+        Assert.Contains("/organization/requests", fixture.Delivery.Html);
         fixture.SignIn(manager);
         var list = await fixture.Client.GetFromJsonAsync<JsonElement>(requests);
         var teacherId = list[0].GetProperty("userId").GetGuid();
@@ -257,6 +313,8 @@ public sealed class OrganizationEndpointTests
         Assert.Equal(HttpStatusCode.NotFound, (await fixture.Client.PatchAsJsonAsync($"{requests}/{teacherId}", new { approved = true })).StatusCode);
         fixture.SignIn(manager);
         Assert.Equal(HttpStatusCode.NoContent, (await fixture.Client.PatchAsJsonAsync($"{requests}/{teacherId}", new { approved = true })).StatusCode);
+        Assert.Equal(teacher + "@example.test", fixture.Delivery.Recipient);
+        Assert.Contains("Your request was approved", fixture.Delivery.Html);
         const string account = "/api/account";
         fixture.SignIn(teacher);
         Assert.Equal("active", (await fixture.Client.GetFromJsonAsync<JsonElement>(account)).GetProperty("status").GetString());

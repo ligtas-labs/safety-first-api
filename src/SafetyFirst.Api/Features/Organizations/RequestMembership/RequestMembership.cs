@@ -40,7 +40,8 @@ public sealed partial class TeacherRequestsController
         var recipients = await db.Memberships.Where(m => m.OrganizationId == input.OrganizationId && m.IsManager
                 && m.SuspendedAt == null && m.User.DisabledAt == null && m.User.Role == "organization_moderator")
             .OrderBy(m => m.UserId).Select(m => m.User.Email).ToArrayAsync(ct);
-        await SchoolEmail.NotifyRequest(http, config, recipients, input.OrganizationId, user.Id, logger, ct);
+        foreach (var recipient in recipients)
+            await Notify(recipient, input.OrganizationId, user.Id, "teacher-join-request", "New teacher access request", ct);
         return Accepted();
     }
 
