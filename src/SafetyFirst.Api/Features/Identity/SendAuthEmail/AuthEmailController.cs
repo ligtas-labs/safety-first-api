@@ -68,20 +68,19 @@ public sealed class AuthEmailController(IOptionsMonitor<JwtBearerOptions> authen
                 || string.IsNullOrWhiteSpace(eventId) || eventId.Length > 128) return BadRequest();
             var otp = type == "send.otp";
             var purpose = data.TryGetProperty(otp ? "otp_type" : "link_type", out var field) ? field.GetString() : null;
-            var (name, title) = purpose switch
+            var name = purpose switch
             {
-                "email-verification" => ("email-verification", "Verify your email"),
-                "forget-password" => ("password-reset", "Reset your password"),
-                "sign-in" or null => ("sign-in", "Sign in to Safety First"),
+                "email-verification" => "email-verification",
+                "forget-password" => "password-reset",
+                "sign-in" or null => "sign-in",
                 _ => throw new JsonException()
             };
-            var subject = title + " | Safety First";
             EmailMessage content = type switch
             {
                 "send.otp" when data.GetProperty("otp_code").GetString() is { Length: 6 } code
-                    && code.All(char.IsAsciiDigit) => new(name + "-code", subject, new() { ["OTP_CODE"] = code }),
+                    && code.All(char.IsAsciiDigit) => new(name + "-code", new() { ["OTP_CODE"] = code }),
                 "send.magic_link" when Uri.TryCreate(data.GetProperty("link_url").GetString(), UriKind.Absolute, out var link)
-                    && link.Scheme == "https" => new(name == "sign-in" ? "magic-link" : name, subject, new() { ["LINK_URL"] = link.AbsoluteUri }),
+                    && link.Scheme == "https" => new(name == "sign-in" ? "magic-link" : name, new() { ["LINK_URL"] = link.AbsoluteUri }),
                 _ => throw new JsonException()
             };
             email = new(eventId, recipient, content);

@@ -9,7 +9,7 @@ namespace SafetyFirst.Api.Features.Organizations;
 [Authorize, ApiController, Route("api/organization/teacher-requests")]
 public sealed partial class TeacherRequestsController(SafetyFirstDbContext db, IEmailService mail, IConfiguration config, ILogger<TeacherRequestsController> logger) : ControllerBase
 {
-    private async Task Notify(string recipient, Guid schoolId, Guid teacherId, string template, string subject, CancellationToken ct)
+    private async Task Notify(string recipient, Guid schoolId, Guid teacherId, string template, CancellationToken ct)
     {
         if (!Uri.TryCreate(config["WebOrigin"], UriKind.Absolute, out var origin)
             || (origin.Scheme != "https" && !(origin.IsLoopback && origin.Scheme == "http")))
@@ -18,7 +18,7 @@ public sealed partial class TeacherRequestsController(SafetyFirstDbContext db, I
             return;
         }
         var school = await db.Organizations.Where(o => o.Id == schoolId).Select(o => o.Name).SingleAsync(ct);
-        var message = new EmailMessage(template, subject, new() { ["ORGANIZATION_NAME"] = school });
+        var message = new EmailMessage(template, new() { ["ORGANIZATION_NAME"] = school });
         if (template == "teacher-join-request")
             message.Variables["REQUESTS_URL"] = new Uri(origin, "/organization/requests").AbsoluteUri;
         if (template == "teacher-request-approved")

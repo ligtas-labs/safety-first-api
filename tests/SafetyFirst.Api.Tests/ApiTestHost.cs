@@ -280,6 +280,8 @@ internal sealed class ApiTestHost(
     {
         public string? Code { get; private set; }
         public string? Recipient { get; private set; }
+        public string? Alias => Template?.GetProperty("id").GetString();
+        public string? Variable(string key) => Template?.GetProperty("variables").GetProperty(key).GetString();
         public string? Html { get; private set; }
         public JsonElement? Logo { get; private set; }
         public JsonElement? Template { get; private set; }
@@ -288,6 +290,8 @@ internal sealed class ApiTestHost(
             Assert.Equal("https://api.resend.com/emails", request.RequestUri!.ToString());
             Assert.Equal("fixture", request.Headers.Authorization!.Parameter);
             var message = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.False(message.TryGetProperty("subject", out _));
+            Assert.False(message.TryGetProperty("html", out _));
             Html = message.TryGetProperty("html", out var html) ? html.GetString() : null;
             Template = message.TryGetProperty("template", out var template) ? template : null;
             Logo = message.TryGetProperty("attachments", out var attachments) ? attachments[0] : null;

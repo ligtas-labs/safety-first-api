@@ -1,6 +1,6 @@
 namespace SafetyFirst.Api.Common.Email;
 
-public sealed record EmailMessage(string Template, string Subject, Dictionary<string, string> Variables);
+public sealed record EmailMessage(string Template, Dictionary<string, string> Variables);
 
 public interface IEmailService
 {
