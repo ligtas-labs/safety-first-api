@@ -62,7 +62,11 @@ public sealed class ClassEndpointTests
         Assert.Equal(changes.startsOn, editedClass.GetProperty("startsOn").Deserialize<DateOnly>());
         Assert.Equal(changes.endsOn, editedClass.GetProperty("endsOn").Deserialize<DateOnly>());
         Assert.Equal("750", editedClass.GetProperty("stubCode").GetString());
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(classPath + "/archive", null)).StatusCode);
+        var archives = await Task.WhenAll(
+            client.PostAsync(classPath + "/archive", null),
+            client.PostAsync(classPath + "/archive", null));
+        Assert.Single(archives, response => response.StatusCode == HttpStatusCode.NoContent);
+        Assert.Single(archives, response => response.StatusCode == HttpStatusCode.NotFound);
         Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/classes")).GetArrayLength());
         Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync(classPath, changes)).StatusCode);
         Assert.True(await db.Set<SafetyFirst.Api.Features.Classes.Enrollment>().AnyAsync(e => e.Id == request && e.Status == "approved"));
