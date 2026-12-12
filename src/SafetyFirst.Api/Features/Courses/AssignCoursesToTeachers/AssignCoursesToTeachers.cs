@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,7 +38,3 @@ public sealed partial class TeacherCourseAssignmentsController
         return NoContent();
     }
 }
-
-public sealed record AssignCoursesToTeachersRequest(
-    [Required, MinLength(1), MaxLength(50)] Guid[] TeacherIds,
-    [Required, MinLength(1), MaxLength(100)] Guid[] CourseIds);

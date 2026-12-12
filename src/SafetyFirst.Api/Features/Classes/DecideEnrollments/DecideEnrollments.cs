@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,7 +24,3 @@ public sealed partial class ClassesController
         return result;
     }
 }
-
-public sealed record DecideEnrollmentsRequest(
-    [Required, MinLength(1), MaxLength(50)] Guid[] EnrollmentIds,
-    [Required, RegularExpression("^(approve|deny|revoke)$")] string Action);

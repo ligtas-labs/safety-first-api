@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +24,3 @@ public sealed partial class TeacherInvitationsController
         return preview is null ? NotFound() : Ok(preview);
     }
 }
-
-public sealed record PreviewInvitationRequest([Required, StringLength(64, MinimumLength = 64)] string Token);
-
-public sealed record PreviewInvitationResponse(string Email, string OrganizationName, string Role, bool Accepted);

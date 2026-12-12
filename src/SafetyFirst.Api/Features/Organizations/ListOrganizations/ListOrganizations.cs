@@ -13,5 +13,3 @@ public sealed partial class OrganizationController
             .Select(o => new ListOrganizationsResponse(o.Id, o.Name, o.Description, o.DisabledAt)).ToListAsync(ct));
     }
 }
-
-public sealed record ListOrganizationsResponse(Guid Id, string Name, string Description, DateTimeOffset? DisabledAt);

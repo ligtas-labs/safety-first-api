@@ -15,5 +15,3 @@ public sealed partial class OrganizationController
         return changed == 0 ? NotFound() : NoContent();
     }
 }
-
-public sealed record SetOrganizationStatusRequest(bool Disabled);

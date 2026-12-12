@@ -37,5 +37,3 @@ public sealed partial class OrganizationController
             await pendingEmails.OrderBy(email => email).Take(10).ToArrayAsync(ct)));
     }
 }
-
-public sealed record GetActivityResponse(int PendingRequests, int PendingInvitations, int ActiveTeachers, int ActiveStudents, string[] PendingInvitationEmails);

@@ -24,5 +24,3 @@ public sealed partial class TeacherCourseAssignmentsController
                 assigned.Any(a => a.TeacherId == m.UserId))).ToListAsync(ct));
     }
 }
-
-public sealed record ListCourseTeachersResponse(Guid Id, string DisplayName, string Email, bool Assigned);

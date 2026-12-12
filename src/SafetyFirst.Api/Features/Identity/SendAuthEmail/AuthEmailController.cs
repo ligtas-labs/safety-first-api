@@ -57,7 +57,7 @@ public sealed class AuthEmailController(IOptionsMonitor<JwtBearerOptions> authen
         catch (FormatException) { return Unauthorized(); }
         catch (ArgumentException) { return Unauthorized(); }
 
-        AuthEmail email;
+        SendAuthEmailRequest email;
         try
         {
             using var json = JsonDocument.Parse(payload);
@@ -112,5 +112,4 @@ public sealed class AuthEmailController(IOptionsMonitor<JwtBearerOptions> authen
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return StatusCode(503); }
     }
 
-    private sealed record AuthEmail(string Id, string Recipient, string Subject, string Text, string Html);
 }

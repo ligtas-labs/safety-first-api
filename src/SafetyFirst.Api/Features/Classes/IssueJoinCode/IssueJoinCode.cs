@@ -9,7 +9,7 @@ public sealed partial class ClassesController
     [HttpPost("{classId:guid}/join-code")]
     [EndpointSummary("Issue or replace a class join code")]
     [EndpointDescription("Only the owning teacher can manage the code. Set replace=true to invalidate the current code. A code is usable while the class is active and any stored expiration has not passed.")]
-    [ProducesResponseType<ClassJoinCode>(200)]
+    [ProducesResponseType<IssueJoinCodeResponse>(200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
@@ -28,9 +28,7 @@ public sealed partial class ClassesController
         await ownClass.Where(c => replace || c.JoinCode == null || c.CodeExpiresAt <= now)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.JoinCodeHash, hash)
                 .SetProperty(c => c.JoinCode, code).SetProperty(c => c.CodeExpiresAt, (DateTimeOffset?)null), ct);
-        var result = await ownClass.Select(c => new ClassJoinCode(c.Id, c.JoinCode, c.CodeExpiresAt)).SingleOrDefaultAsync(ct);
+        var result = await ownClass.Select(c => new IssueJoinCodeResponse(c.Id, c.JoinCode, c.CodeExpiresAt)).SingleOrDefaultAsync(ct);
         return result is null ? NotFound() : Ok(result);
     }
 }
-
-public sealed record ClassJoinCode(Guid Id, string? JoinCode, DateTimeOffset? CodeExpiresAt);

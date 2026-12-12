@@ -52,15 +52,3 @@ public sealed partial class OrganizationController
         return Ok(new PagedResult<GetOrganizationCatalogResponse>(items, total, offset, limit));
     }
 }
-
-public sealed record ModeratorSummary(Guid Id, string Name);
-
-public sealed record GetOrganizationCatalogResponse(
-    Guid Id,
-    string Name,
-    string Description,
-    DateTimeOffset? DisabledAt,
-    DateTimeOffset CreatedAt,
-    int ActiveTeachers,
-    int ActiveStudents,
-    List<ModeratorSummary> Managers);

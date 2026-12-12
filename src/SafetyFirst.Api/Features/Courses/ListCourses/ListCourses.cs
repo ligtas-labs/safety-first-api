@@ -19,5 +19,3 @@ public sealed partial class CoursesController
         return Ok(courses);
     }
 }
-
-public sealed record ListCoursesResponse(Guid Id, string Title, string? Code, bool Unpublished);

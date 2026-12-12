@@ -8,5 +8,3 @@ public sealed partial class OrganizationMembersController
     public Task<IActionResult> SetTeacherStatus(Guid userId, SetTeacherStatusRequest input, CancellationToken ct) =>
         SetMemberStatus(userId, input.Disabled, true, ct);
 }
-
-public sealed record SetTeacherStatusRequest(bool Disabled);

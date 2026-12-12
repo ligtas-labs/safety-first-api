@@ -1,8 +1,6 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
-using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Organizations;
 
@@ -25,5 +23,3 @@ public sealed partial class TeacherInvitationsController
         return await Send(manager.OrganizationId, manager.Name, input.Email, false, ct);
     }
 }
-
-public sealed record InviteTeacherRequest([Required, EmailAddress, StringLength(FieldLengths.Email)] string Email);

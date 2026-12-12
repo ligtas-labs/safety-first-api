@@ -1,10 +1,8 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Features.Courses;
 using SafetyFirst.Api.Features.Organizations;
-using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Classes;
 
@@ -58,11 +56,3 @@ public sealed partial class ClassesController
         return Ok(new CreateClassResponse(classroom.Id, code, classroom.CodeExpiresAt));
     }
 }
-
-public sealed record CreateClassRequest(
-    Guid? CourseId,
-    DateOnly? StartsOn,
-    DateOnly? EndsOn,
-    [StringLength(FieldLengths.ClassStub)] string? StubCode);
-
-public sealed record CreateClassResponse(Guid Id, string JoinCode, DateTimeOffset? CodeExpiresAt);

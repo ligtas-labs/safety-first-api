@@ -47,5 +47,3 @@ public sealed partial class TeacherRequestsController
     private static bool IsUniqueViolation(DbUpdateException error) =>
         error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 }
-
-public sealed record RequestMembershipRequest(Guid OrganizationId);

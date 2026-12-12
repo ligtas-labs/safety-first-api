@@ -17,10 +17,8 @@ public sealed partial class TeacherCourseAssignmentsController
             .Where(c => c.OrganizationId == manager.OrganizationId
                 && (c.UnpublishedAt == null || assignments.Any(a => a.CourseId == c.Id)))
             .OrderBy(c => c.Title).ThenBy(c => c.Code).ThenBy(c => c.Id)
-            .Select(c => new TeacherCourseOption(c.Id, c.Title, c.Code, c.UnpublishedAt != null,
+            .Select(c => new ListTeacherCoursesResponse(c.Id, c.Title, c.Code, c.UnpublishedAt != null,
                 assignments.Any(a => a.CourseId == c.Id)))
             .ToListAsync(ct));
     }
 }
-
-public sealed record TeacherCourseOption(Guid Id, string Title, string? Code, bool Unpublished, bool Assigned);

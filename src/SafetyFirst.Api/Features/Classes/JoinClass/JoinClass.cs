@@ -13,7 +13,7 @@ public sealed partial class ClassesController
     [ProducesResponseType<ProblemDetails>(429)]
     [EndpointSummary("Request enrollment with a class code")]
     [EndpointDescription("A valid code creates one pending request per student and class. A valid code reopens denied or revoked requests as pending. Pending or approved requests retain their status.")]
-    [ProducesResponseType<EnrollmentStatus>(200)]
+    [ProducesResponseType<JoinClassResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -38,10 +38,10 @@ public sealed partial class ClassesController
                 .SetProperty(e => e.RequestedAt, requestedAt)
                 .SetProperty(e => e.JoinedAt, (DateTimeOffset?)null)
                 .SetProperty(e => e.ApprovedById, (Guid?)null), ct);
-        if (reopened == 1) return Ok(new EnrollmentStatus("pending"));
+        if (reopened == 1) return Ok(new JoinClassResponse("pending"));
 
         var existing = await records.Select(e => e.Status).SingleOrDefaultAsync(ct);
-        if (existing is not null) return Ok(new EnrollmentStatus(existing));
+        if (existing is not null) return Ok(new JoinClassResponse(existing));
         db.Add(new Enrollment
         {
             ClassId = classId.Value,
@@ -52,8 +52,8 @@ public sealed partial class ClassesController
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            return Ok(new EnrollmentStatus(await records.Select(e => e.Status).SingleAsync(ct)));
+            return Ok(new JoinClassResponse(await records.Select(e => e.Status).SingleAsync(ct)));
         }
-        return Ok(new EnrollmentStatus("pending"));
+        return Ok(new JoinClassResponse("pending"));
     }
 }

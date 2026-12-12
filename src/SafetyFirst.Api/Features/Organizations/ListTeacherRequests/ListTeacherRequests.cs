@@ -14,5 +14,3 @@ public sealed partial class TeacherRequestsController
             .OrderByDescending(r => r.RequestedAt).ThenBy(r => r.UserId).Select(r => new ListTeacherRequestsResponse(r.UserId, r.User.DisplayName, r.User.Email, r.Status, r.RequestedAt)).ToListAsync(ct));
     }
 }
-
-public sealed record ListTeacherRequestsResponse(Guid UserId, string DisplayName, string Email, string Status, DateTimeOffset RequestedAt);

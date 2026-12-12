@@ -8,7 +8,7 @@ namespace SafetyFirst.Api.Features.Classes;
 public sealed partial class ClassesController
 {
     [HttpGet]
-    [ProducesResponseType<ClassEnrollmentView[]>(200)]
+    [ProducesResponseType<ListMyClassesResponse[]>(200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [EndpointSummary("List the caller's classes and enrollment statuses")]
@@ -19,11 +19,11 @@ public sealed partial class ClassesController
         if (member is null) return Forbid();
         var classes = (archived ? ArchivedClasses() : ActiveClasses()).Where(c => c.OrganizationId == member.OrganizationId);
         if (member.User.Role == "teacher")
-            return Ok(await classes.Where(c => c.TeacherId == member.UserId).Select(c => new ClassEnrollmentView(c.Id, c.Course == null ? c.LegacyName ?? "Archived class" : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, member.User.DisplayName, null, archived ? null : c.JoinCode, archived ? null : c.CodeExpiresAt, (from e in db.Set<Enrollment>()
-                                                                                                                                                                                                                                                                                                                                                                                                       join m in db.Memberships on e.StudentId equals m.UserId
-                                                                                                                                                                                                                                                                                                                                                                                                       where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && !archived && e.Status == "pending"
-                                                                                                                                                                                                                                                                                                                                                                                                       orderby m.User.DisplayName, e.Id
-                                                                                                                                                                                                                                                                                                                                                                                                       select new EnrollmentPerson(e.Id, m.User.DisplayName)).ToList(),
+            return Ok(await classes.Where(c => c.TeacherId == member.UserId).Select(c => new ListMyClassesResponse(c.Id, c.Course == null ? c.LegacyName ?? "Archived class" : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, member.User.DisplayName, null, archived ? null : c.JoinCode, archived ? null : c.CodeExpiresAt, (from e in db.Set<Enrollment>()
+                                                                                                                                                                                                                                                                                                                                                                                                         join m in db.Memberships on e.StudentId equals m.UserId
+                                                                                                                                                                                                                                                                                                                                                                                                         where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && !archived && e.Status == "pending"
+                                                                                                                                                                                                                                                                                                                                                                                                         orderby m.User.DisplayName, e.Id
+                                                                                                                                                                                                                                                                                                                                                                                                         select new EnrollmentPerson(e.Id, m.User.DisplayName)).ToList(),
                 (from e in db.Set<Enrollment>()
                  join m in db.Memberships on e.StudentId equals m.UserId
                  where e.ClassId == c.Id && m.OrganizationId == c.OrganizationId && e.Status == "approved"
@@ -34,6 +34,6 @@ public sealed partial class ClassesController
                          join e in db.Set<Enrollment>() on c.Id equals e.ClassId
                          join teacher in db.Set<UserAccount>() on c.TeacherId equals teacher.Id
                          where e.StudentId == member.UserId && (!(archived || enrolledOnly) || e.Status == "approved")
-                         select new ClassEnrollmentView(c.Id, c.Course == null ? c.LegacyName ?? "Archived class" : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, teacher.DisplayName, e.Status, null, null, null, null)).ToListAsync(ct));
+                         select new ListMyClassesResponse(c.Id, c.Course == null ? c.LegacyName ?? "Archived class" : c.Course.Title, c.CourseId, c.Course == null ? null : c.Course.Code, c.StubCode, c.Term, c.StartsOn, c.EndsOn, archived, teacher.DisplayName, e.Status, null, null, null, null)).ToListAsync(ct));
     }
 }

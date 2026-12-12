@@ -30,5 +30,3 @@ public sealed partial class TeacherRequestsController
         return NoContent();
     }
 }
-
-public sealed record DecideTeacherAccessRequest(bool Approved);

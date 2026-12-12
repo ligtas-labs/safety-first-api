@@ -1,10 +1,7 @@
-using System.ComponentModel.DataAnnotations;
-using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Features.Organizations;
-using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Identity;
 
@@ -60,6 +57,3 @@ public sealed partial class AccountController
         return Conflict();
     }
 }
-
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record RegisterStudentRequest(Guid OrganizationId, [Required, StringLength(FieldLengths.DisplayName)] string DisplayName);

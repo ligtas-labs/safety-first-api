@@ -13,7 +13,7 @@ public sealed partial class CoursesController
     [HttpGet("catalog")]
     [EndpointSummary("List an offset page of organization courses")]
     [EndpointDescription("Courses are sorted by title, code, and ID. Moderators see organization courses. Teachers see their assigned courses. Active class counts cover the school for moderators and personal offerings for teachers.")]
-    [ProducesResponseType<PagedResult<CourseCatalogItem>>(200)]
+    [ProducesResponseType<PagedResult<GetCourseCatalogResponse>>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -57,8 +57,8 @@ public sealed partial class CoursesController
         };
         var items = await ordered.ThenBy(c => c.Title).ThenBy(c => c.Code).ThenBy(c => c.Id)
             .Skip(offset).Take(limit)
-            .Select(c => new CourseCatalogItem(c.Id, c.Title, c.Code, activeClasses.Count(classroom => classroom.CourseId == c.Id), unpublished))
+            .Select(c => new GetCourseCatalogResponse(c.Id, c.Title, c.Code, activeClasses.Count(classroom => classroom.CourseId == c.Id), unpublished))
             .ToListAsync(ct);
-        return Ok(new PagedResult<CourseCatalogItem>(items, total, offset, limit));
+        return Ok(new PagedResult<GetCourseCatalogResponse>(items, total, offset, limit));
     }
 }

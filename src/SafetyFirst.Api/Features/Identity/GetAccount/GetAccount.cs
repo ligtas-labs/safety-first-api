@@ -28,7 +28,3 @@ public sealed partial class AccountController
             membership));
     }
 }
-
-public sealed record AccountStatusResponse(string Status);
-public sealed record AccountOrganization(Guid Id, string Name, bool IsManager, DateTimeOffset? DisabledAt, DateTimeOffset? SuspendedAt);
-public sealed record GetAccountResponse(string Status, Guid Id, string DisplayName, string Email, string Role, AccountOrganization? Organization);

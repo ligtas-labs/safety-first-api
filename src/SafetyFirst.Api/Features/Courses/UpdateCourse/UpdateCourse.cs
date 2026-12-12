@@ -1,9 +1,7 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Features.Organizations;
-using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Courses;
 
@@ -42,5 +40,3 @@ public sealed partial class CoursesController
         return NoContent();
     }
 }
-
-public sealed record UpdateCourseRequest([Required, StringLength(FieldLengths.CourseTitle)] string Title, [StringLength(FieldLengths.CourseCode)] string? Code);

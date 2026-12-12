@@ -1,9 +1,7 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Features.Organizations;
-using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Courses;
 
@@ -31,7 +29,3 @@ public sealed partial class CoursesController
         return Ok(new CreateCourseResponse(course.Id, course.Title, course.Code));
     }
 }
-
-public sealed record CreateCourseRequest([Required, StringLength(FieldLengths.CourseTitle)] string Title, [StringLength(FieldLengths.CourseCode)] string? Code);
-
-public sealed record CreateCourseResponse(Guid Id, string Title, string? Code);

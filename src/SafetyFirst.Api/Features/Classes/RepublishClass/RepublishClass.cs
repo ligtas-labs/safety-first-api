@@ -48,5 +48,3 @@ public sealed partial class ClassesController
         return changed == 1 ? NoContent() : NotFound();
     }
 }
-
-public sealed record RepublishClassRequest(DateOnly? EndsOn);

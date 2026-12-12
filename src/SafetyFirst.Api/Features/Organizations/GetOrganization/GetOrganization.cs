@@ -17,5 +17,3 @@ public sealed partial class OrganizationController
         return organization is null ? Forbid() : Ok(organization);
     }
 }
-
-public sealed record GetOrganizationResponse(Guid Id, string Name, string Description);

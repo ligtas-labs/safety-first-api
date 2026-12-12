@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,5 +22,3 @@ public sealed partial class OrganizationMembersController
         return NoContent();
     }
 }
-
-public sealed record SetMemberStatusesRequest([Required, MinLength(1), MaxLength(50)] Guid[] UserIds, bool Disabled);

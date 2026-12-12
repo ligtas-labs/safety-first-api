@@ -24,5 +24,3 @@ public sealed partial class OrganizationController
         return Ok(new CreateOrganizationResponse(org.Id, org.Name, org.Description));
     }
 }
-
-public sealed record CreateOrganizationResponse(Guid Id, string Name, string Description);

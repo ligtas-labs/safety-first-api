@@ -21,12 +21,3 @@ public sealed partial class TeacherInvitationsController
                     : i.ExpiresAt <= now ? "expired" : "pending")).ToListAsync(ct));
     }
 }
-
-public sealed record ListModeratorInvitationsResponse(
-    Guid Id,
-    string Email,
-    DateTimeOffset SentAt,
-    DateTimeOffset ExpiresAt,
-    Guid? ReplacesModeratorId,
-    bool DeliveryFailed,
-    string Status);

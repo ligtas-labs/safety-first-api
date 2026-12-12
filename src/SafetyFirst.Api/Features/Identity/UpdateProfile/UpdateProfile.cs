@@ -1,8 +1,5 @@
-using System.ComponentModel.DataAnnotations;
-using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using SafetyFirst.Api.Validation;
 
 namespace SafetyFirst.Api.Features.Identity;
 
@@ -23,6 +20,3 @@ public sealed partial class AccountController
         return await Current(ct);
     }
 }
-
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record UpdateProfileRequest([Required, StringLength(FieldLengths.DisplayName)] string DisplayName);

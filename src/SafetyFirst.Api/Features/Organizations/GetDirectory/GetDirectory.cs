@@ -35,9 +35,3 @@ public sealed partial class OrganizationController
         return Ok(new GetDirectoryResponse(manager, people, classes));
     }
 }
-
-public sealed record DirectoryOrganization(Guid OrganizationId, string Name, string Description);
-public sealed record DirectoryMember(Guid Id, string DisplayName, string Role, bool IsManager, DateTimeOffset? SuspendedAt);
-public sealed record DirectoryStudent(Guid Id, string DisplayName);
-public sealed record DirectoryClass(Guid Id, string Name, Guid TeacherId, string TeacherName, List<DirectoryStudent> Roster);
-public sealed record GetDirectoryResponse(DirectoryOrganization Organization, List<DirectoryMember> People, List<DirectoryClass> Classes);
