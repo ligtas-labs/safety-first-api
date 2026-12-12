@@ -28,7 +28,7 @@ public sealed class TeacherInvitationsController(SafetyFirstDbContext db, IConfi
     [ProducesResponseType(503)]
     public async Task<IActionResult> Invite(InvitationAddress input, CancellationToken ct)
     {
-        var manager = await db.CallerMembership(User).Where(m => m.IsManager && m.User.Role == "organization_moderator")
+        var manager = await db.CallerModeratorMembership(User)
             .Select(m => new { m.OrganizationId, m.Organization.Name }).SingleOrDefaultAsync(ct);
         if (manager is null) return Forbid();
         return await Send(manager.OrganizationId, manager.Name, input.Email, false, ct);

@@ -11,7 +11,7 @@ namespace SafetyFirst.Api.Features.Courses;
 public sealed class TeacherCourseAssignmentsController(SafetyFirstDbContext db) : ControllerBase
 {
     private Task<OrganizationMembership?> Manager(CancellationToken ct) =>
-        db.CallerMembership(User).SingleOrDefaultAsync(m => m.IsManager && m.User.Role == "organization_moderator", ct);
+        db.CallerModeratorMembership(User).SingleOrDefaultAsync(ct);
 
     private IQueryable<OrganizationMembership> Teachers(Guid organizationId, Guid teacherId) =>
         SchoolTeachers(organizationId).Where(m => m.UserId == teacherId);

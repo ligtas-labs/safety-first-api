@@ -86,7 +86,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(CourseDetails input, CancellationToken ct)
     {
-        var membership = await db.CallerMembership(User).SingleOrDefaultAsync(m => m.User.Role == "organization_moderator" && m.IsManager, ct);
+        var membership = await db.CallerModeratorMembership(User).SingleOrDefaultAsync(ct);
         if (membership is null) return Forbid();
 
         var course = new Course
@@ -117,8 +117,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
     [ProducesResponseType(415)]
     public async Task<IActionResult> Update(Guid courseId, CourseDetails input, CancellationToken ct)
     {
-        var manager = await db.CallerMembership(User)
-            .SingleOrDefaultAsync(m => m.IsManager && m.User.Role == "organization_moderator", ct);
+        var manager = await db.CallerModeratorMembership(User).SingleOrDefaultAsync(ct);
         if (manager is null) return Forbid();
 
         var course = await db.Set<Course>().SingleOrDefaultAsync(
@@ -161,8 +160,7 @@ public sealed class CoursesController(SafetyFirstDbContext db) : ControllerBase
 
     private async Task<IActionResult> SetPublished(Guid courseId, bool published, CancellationToken ct)
     {
-        var manager = await db.CallerMembership(User)
-            .SingleOrDefaultAsync(m => m.IsManager && m.User.Role == "organization_moderator", ct);
+        var manager = await db.CallerModeratorMembership(User).SingleOrDefaultAsync(ct);
         if (manager is null) return Forbid();
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

@@ -20,6 +20,9 @@ internal static class OrganizationAccess
         return db.Set<UserAccount>().Where(x => verified && subject != null && x.NeonAuthSubject == subject && x.DisabledAt == null);
     }
 
+    public static IQueryable<OrganizationMembership> CallerModeratorMembership(this SafetyFirstDbContext db, ClaimsPrincipal principal) =>
+        db.CallerMembership(principal).Where(m => m.IsManager && m.User.Role == "organization_moderator");
+
     public static IQueryable<OrganizationMembership> CallerMembership(this SafetyFirstDbContext db, ClaimsPrincipal principal)
     {
         var ids = db.ActiveCaller(principal).Select(u => u.Id);

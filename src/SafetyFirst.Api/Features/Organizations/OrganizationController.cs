@@ -13,8 +13,7 @@ namespace SafetyFirst.Api.Features.Organizations;
 [ApiController, Authorize, Route("api/organization")]
 public sealed class OrganizationController(SafetyFirstDbContext db, IConfiguration config) : ControllerBase
 {
-    private IQueryable<OrganizationMembership> Managers => db.CallerMembership(User)
-        .Where(m => m.IsManager && m.User.Role == "organization_moderator");
+    private IQueryable<OrganizationMembership> Managers => db.CallerModeratorMembership(User);
 
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct)

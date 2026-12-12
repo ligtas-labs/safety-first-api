@@ -10,8 +10,7 @@ namespace SafetyFirst.Api.Features.Organizations;
 [Authorize, ApiController, Route("api/organization/teacher-requests")]
 public sealed class TeacherRequestsController(SafetyFirstDbContext db, IHttpClientFactory http, IConfiguration config, ILogger<TeacherRequestsController> logger) : ControllerBase
 {
-    private IQueryable<OrganizationMembership> Managers => db.CallerMembership(User)
-        .Where(m => m.IsManager && m.User.Role == "organization_moderator");
+    private IQueryable<OrganizationMembership> Managers => db.CallerModeratorMembership(User);
 
     [HttpGet("mine")]
     public async Task<IActionResult> Mine(CancellationToken ct)
