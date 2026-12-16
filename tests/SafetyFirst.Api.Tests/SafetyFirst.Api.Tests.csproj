@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="Fixtures/hirac_scoring.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/hirac_*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
