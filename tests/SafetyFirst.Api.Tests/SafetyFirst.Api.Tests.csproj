@@ -18,4 +18,8 @@
     <ProjectReference Include="../../src/SafetyFirst.Api/SafetyFirst.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Fixtures/hirac_scoring.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
