@@ -4,6 +4,7 @@ public sealed record HiracItemScore(string Area, int Earned, int Possible);
 
 public sealed record HiracAssessmentScore(
     IReadOnlyDictionary<string, int> AreaRatings,
+    IReadOnlyDictionary<string, decimal> AreaPercentages,
     decimal OverallRating,
     bool Passes);
 
@@ -12,11 +13,13 @@ public static class HiracAreaScoring
     public static HiracAssessmentScore Calculate(IEnumerable<HiracItemScore> applicableItems)
     {
         var ratings = new Dictionary<string, int>(StringComparer.Ordinal);
+        var percentages = new Dictionary<string, decimal>(StringComparer.Ordinal);
         foreach (var area in applicableItems.GroupBy(item => item.Area, StringComparer.Ordinal))
         {
             // Both supported maxima divide evenly into three units per item.
             long maximum = 3L * area.Count();
             long earned = area.Sum(EarnedUnits);
+            percentages.Add(area.Key, 100m * earned / maximum);
             ratings.Add(area.Key, earned == maximum ? 4
                 : earned * 5 >= maximum * 4 ? 3
                 : earned * 5 >= maximum * 3 ? 2
@@ -29,6 +32,7 @@ public static class HiracAreaScoring
         var total = ratings.Values.Sum();
         return new HiracAssessmentScore(
             ratings,
+            percentages,
             (decimal)total / ratings.Count,
             total >= 3L * ratings.Count && ratings.Values.All(rating => rating >= 2));
     }
