@@ -72,15 +72,24 @@ public sealed class HiracAttemptEndpointTests
         var now = DateTimeOffset.UtcNow;
         var rubric = new RubricVersion
         {
-            Id = Guid.NewGuid(), VersionLabel = "hot_work_rubric_v1", PublishedAt = now,
-            PassingRules = JsonSerializer.SerializeToElement(new { }), ReviewRecord = JsonSerializer.SerializeToElement(new { })
+            Id = Guid.NewGuid(),
+            VersionLabel = "hot_work_rubric_v1",
+            PublishedAt = now,
+            PassingRules = JsonSerializer.SerializeToElement(new { }),
+            ReviewRecord = JsonSerializer.SerializeToElement(new { })
         };
         var module = new LearningModule { Id = Guid.NewGuid(), Code = "hot_work", Title = "Hot work", Kind = "tutorial" };
         db.AddRange(rubric, module, new ScenarioVersion
         {
-            Id = Guid.NewGuid(), ModuleId = module.Id, RubricVersionId = rubric.Id, VariantCode = "hot_work",
-            VersionNo = 6, PackageUrl = "https://example.test/hot_work_v6.json", PackageSha256 = new string('0', 64),
-            Status = "published", ReviewedAt = now
+            Id = Guid.NewGuid(),
+            ModuleId = module.Id,
+            RubricVersionId = rubric.Id,
+            VariantCode = "hot_work",
+            VersionNo = 6,
+            PackageUrl = "https://example.test/hot_work_v6.json",
+            PackageSha256 = new string('0', 64),
+            Status = "published",
+            ReviewedAt = now
         });
         await db.SaveChangesAsync();
     }

@@ -69,20 +69,34 @@ public sealed class HiracAttemptsController(SafetyFirstDbContext db) : Controlle
         var now = DateTimeOffset.UtcNow;
         var attempt = new Attempt
         {
-            Id = Guid.NewGuid(), LearnerId = learner, ScenarioVersionId = scenarios[0], RetryOfId = parent?.Id,
-            Kind = parent is null ? "initial" : "corrective_retry", DeviceId = input.DeviceId,
-            StartedAt = input.StartedAt.ToUniversalTime(), CompletedAt = input.CompletedAt.ToUniversalTime(),
-            ReceivedAt = now, ValidationStatus = "accepted", PayloadHash = hash, ClientAttemptId = input.ClientAttemptId
+            Id = Guid.NewGuid(),
+            LearnerId = learner,
+            ScenarioVersionId = scenarios[0],
+            RetryOfId = parent?.Id,
+            Kind = parent is null ? "initial" : "corrective_retry",
+            DeviceId = input.DeviceId,
+            StartedAt = input.StartedAt.ToUniversalTime(),
+            CompletedAt = input.CompletedAt.ToUniversalTime(),
+            ReceivedAt = now,
+            ValidationStatus = "accepted",
+            PayloadHash = hash,
+            ClientAttemptId = input.ClientAttemptId
         };
         db.AddRange(attempt, new AttemptEvent
         {
-            Id = Guid.NewGuid(), AttemptId = attempt.Id, SequenceNo = 1, EventType = SnapshotType,
+            Id = Guid.NewGuid(),
+            AttemptId = attempt.Id,
+            SequenceNo = 1,
+            EventType = SnapshotType,
             Payload = JsonSerializer.SerializeToElement(new { input.Worksheets, assessment })
         }, new AssessmentResult
         {
-            Id = Guid.NewGuid(), AttemptId = attempt.Id, ScorerVersion = ScorerVersion,
+            Id = Guid.NewGuid(),
+            AttemptId = attempt.Id,
+            ScorerVersion = ScorerVersion,
             OverallRating = assessment.GetProperty("overall_rating").GetDecimal(),
-            PassOrRetry = assessment.GetProperty("passes").GetBoolean() ? "pass" : "retry", ScoredAt = now
+            PassOrRetry = assessment.GetProperty("passes").GetBoolean() ? "pass" : "retry",
+            ScoredAt = now
         });
         try
         {

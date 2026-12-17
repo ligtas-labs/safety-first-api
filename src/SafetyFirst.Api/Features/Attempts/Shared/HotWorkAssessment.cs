@@ -48,8 +48,11 @@ internal static class HotWorkAssessment
         var sheet = worksheets.GetProperty(stage);
         var details = new Dictionary<string, object?>
         {
-            ["stage"] = stage, ["area"] = item.Area, ["label"] = criterion.GetProperty("label").GetString(),
-            ["earned"] = item.Earned, ["possible"] = item.Possible
+            ["stage"] = stage,
+            ["area"] = item.Area,
+            ["label"] = criterion.GetProperty("label").GetString(),
+            ["earned"] = item.Earned,
+            ["possible"] = item.Possible
         };
         if (!criterion.TryGetProperty("hazard", out var hazardValue))
         {
