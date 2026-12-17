@@ -1,0 +1,181 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using SafetyFirst.Api.Data;
+using SafetyFirst.Api.Features.Content;
+using SafetyFirst.Api.Features.Organizations;
+
+namespace SafetyFirst.Api.Features.Attempts;
+
+public sealed record HiracAttemptUpload(
+    Guid ClientAttemptId, Guid DeviceId, Guid? RetryOfClientAttemptId,
+    string CaseVersionId, string ReassessmentVersionId, string RubricVersionId,
+    DateTimeOffset StartedAt, DateTimeOffset CompletedAt, JsonElement Worksheets);
+
+public sealed record HiracAttemptConfirmation(Guid AttemptId, Guid ClientAttemptId, JsonElement Assessment);
+
+[Authorize, ApiController, Route("api/attempts/hirac")]
+public sealed class HiracAttemptsController(SafetyFirstDbContext db) : ControllerBase
+{
+    private const string SnapshotType = "hirac_worksheet_snapshot";
+    private const string ScorerVersion = "hirac_v1";
+
+    [HttpPost]
+    [RequestSizeLimit(65_536)]
+    public async Task<IActionResult> Upload(HiracAttemptUpload input, CancellationToken ct)
+    {
+        if (await LearnerId(ct) is not { } learner)
+            return Forbid();
+        if (input.ClientAttemptId == Guid.Empty || input.DeviceId == Guid.Empty
+            || input.StartedAt == default || input.CompletedAt < input.StartedAt
+            || input.RetryOfClientAttemptId == input.ClientAttemptId
+            || input.Worksheets.ValueKind != JsonValueKind.Object)
+            return BadRequest(new { code = "invalid_attempt_metadata" });
+
+        var hash = Hash(input);
+        var existing = await FindAttempt(learner, input.ClientAttemptId, ct);
+        if (existing is not null)
+            return existing.PayloadHash == hash ? await Confirmation(existing, ct) : Collision();
+
+        if (input.CaseVersionId != HotWorkAssessment.CaseVersionId
+            || input.ReassessmentVersionId != HotWorkAssessment.ReassessmentVersionId
+            || input.RubricVersionId != HotWorkAssessment.RubricVersionId)
+            return Conflict(new { code = "unsupported_hirac_version" });
+
+        var scenarios = await (
+            from scenario in db.Set<ScenarioVersion>().AsNoTracking()
+            join rubric in db.Set<RubricVersion>() on scenario.RubricVersionId equals rubric.Id
+            where scenario.VariantCode == "hot_work" && scenario.VersionNo == 6
+                && scenario.Status == "published" && rubric.PublishedAt != null
+                && rubric.VersionLabel == input.RubricVersionId
+            select scenario.Id).Take(2).ToArrayAsync(ct);
+        if (scenarios.Length != 1)
+            return Conflict(new { code = "hirac_version_unavailable" });
+
+        Attempt? parent = null;
+        if (input.RetryOfClientAttemptId is { } parentId)
+        {
+            parent = await FindAttempt(learner, parentId, ct);
+            if (parent is null || parent.ScenarioVersionId != scenarios[0])
+                return Conflict(new { code = "retry_parent_unavailable" });
+        }
+        if (HotWorkAssessment.Validate(input.Worksheets) is { } error)
+            return BadRequest(new { code = error });
+
+        var assessment = HotWorkAssessment.Grade(input.Worksheets);
+        var now = DateTimeOffset.UtcNow;
+        var attempt = new Attempt
+        {
+            Id = Guid.NewGuid(),
+            LearnerId = learner,
+            ScenarioVersionId = scenarios[0],
+            RetryOfId = parent?.Id,
+            Kind = parent is null ? "initial" : "corrective_retry",
+            DeviceId = input.DeviceId,
+            StartedAt = input.StartedAt.ToUniversalTime(),
+            CompletedAt = input.CompletedAt.ToUniversalTime(),
+            ReceivedAt = now,
+            ValidationStatus = "accepted",
+            PayloadHash = hash,
+            ClientAttemptId = input.ClientAttemptId
+        };
+        db.AddRange(attempt, new AttemptEvent
+        {
+            Id = Guid.NewGuid(),
+            AttemptId = attempt.Id,
+            SequenceNo = 1,
+            EventType = SnapshotType,
+            Payload = JsonSerializer.SerializeToElement(new { input.Worksheets, assessment })
+        }, new AssessmentResult
+        {
+            Id = Guid.NewGuid(),
+            AttemptId = attempt.Id,
+            ScorerVersion = ScorerVersion,
+            OverallRating = assessment.GetProperty("overall_rating").GetDecimal(),
+            PassOrRetry = assessment.GetProperty("passes").GetBoolean() ? "pass" : "retry",
+            ScoredAt = now
+        });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            db.ChangeTracker.Clear();
+            existing = await FindAttempt(learner, input.ClientAttemptId, ct);
+            if (existing is null)
+                throw;
+            return existing.PayloadHash == hash ? await Confirmation(existing, ct) : Collision();
+        }
+        return Ok(new HiracAttemptConfirmation(attempt.Id, attempt.ClientAttemptId, assessment));
+    }
+
+    [HttpGet("{clientAttemptId:guid}")]
+    public async Task<IActionResult> Get(Guid clientAttemptId, CancellationToken ct)
+    {
+        if (await LearnerId(ct) is not { } learner)
+            return Forbid();
+        var attempt = await FindAttempt(learner, clientAttemptId, ct);
+        return attempt is null ? NotFound() : await Confirmation(attempt, ct);
+    }
+
+    private Task<Guid?> LearnerId(CancellationToken ct) => db.CallerMembership(User)
+        .Where(member => member.User.Role == "student")
+        .Select(member => (Guid?)member.UserId).SingleOrDefaultAsync(ct);
+
+    private Task<Attempt?> FindAttempt(Guid learner, Guid clientAttemptId, CancellationToken ct) =>
+        db.Set<Attempt>().AsNoTracking().SingleOrDefaultAsync(
+            attempt => attempt.LearnerId == learner && attempt.ClientAttemptId == clientAttemptId, ct);
+
+    private async Task<IActionResult> Confirmation(Attempt attempt, CancellationToken ct)
+    {
+        var snapshot = await db.Set<AttemptEvent>().AsNoTracking().SingleOrDefaultAsync(
+            item => item.AttemptId == attempt.Id && item.EventType == SnapshotType, ct);
+        return snapshot is null
+            ? NotFound()
+            : Ok(new HiracAttemptConfirmation(attempt.Id, attempt.ClientAttemptId, snapshot.Payload.GetProperty("assessment")));
+    }
+
+    private IActionResult Collision() => Conflict(new { code = "attempt_payload_conflict" });
+
+    private static string Hash(HiracAttemptUpload upload)
+    {
+        var payload = JsonSerializer.SerializeToElement(upload with
+        {
+            StartedAt = upload.StartedAt.ToUniversalTime(),
+            CompletedAt = upload.CompletedAt.ToUniversalTime()
+        });
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+            WriteCanonical(writer, payload);
+        return Convert.ToHexStringLower(SHA256.HashData(buffer.ToArray()));
+    }
+
+    private static void WriteCanonical(Utf8JsonWriter writer, JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in value.EnumerateObject().OrderBy(property => property.Name, StringComparer.Ordinal))
+                {
+                    writer.WritePropertyName(property.Name);
+                    WriteCanonical(writer, property.Value);
+                }
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in value.EnumerateArray())
+                    WriteCanonical(writer, item);
+                writer.WriteEndArray();
+                break;
+            default:
+                value.WriteTo(writer);
+                break;
+        }
+    }
+}
