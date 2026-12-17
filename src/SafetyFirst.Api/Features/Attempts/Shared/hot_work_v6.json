@@ -144,9 +144,9 @@
 		{
 			"area": "protective_measures",
 			"feedback": {
-				"extend_spark_screen": "A suitably placed screen can intercept sparks. The cardboard remains nearby and coverage matters.",
+				"extend_spark_screen": "Engineering control. Screen coverage can leave gaps. Moving the loose cardboard clear of the sparks eliminates this exposure.",
 				"move_cardboard": "Removing cardboard from spark exposure addresses the source of this ignition risk.",
-				"replace_storage": "Suitable closed storage can shield cardboard. Removing it from spark exposure is stronger here."
+				"replace_storage": "Engineering control. Closed storage shields cardboard, but the loose cardboard can be moved clear of the sparks to eliminate this exposure."
 			},
 			"field": "control_option_id",
 			"hazard": "hot_work_grinding_sparks",
@@ -326,8 +326,8 @@
 		{
 			"area": "protective_measures",
 			"feedback": {
-				"close_and_divert": "An effective closure and a clear alternate route can reduce exposure. The obstruction remains in the original route.",
-				"fit_cable_cover": "A suitable cover can reduce snagging. Rerouting clears the route of the crossing.",
+				"close_and_divert": "Administrative control. A diversion depends on walkers following it. Rerouting the movable extension cable eliminates the crossing for everyone.",
+				"fit_cable_cover": "Engineering control. A cover reduces snagging. The movable extension cable can be routed clear of the walkway to eliminate the crossing.",
 				"reroute_cable": "Routing the cable clear of the walking route removes the obstruction."
 			},
 			"field": "control_option_id",
@@ -522,8 +522,8 @@
 		{
 			"area": "reassessment",
 			"feedback": {
-				"close_and_divert": "A diversion reduces exposure while in use. The cable and narrowed route still need attention before reopening.",
-				"fit_cable_cover": "A suitable cover reduces snagging. The box still reduces the walking space.",
+				"close_and_divert": "Administrative control. Diversion only protects walkers during closure. The box and cable can be moved clear to eliminate the obstruction before reopening.",
+				"fit_cable_cover": "Engineering control. A cover reduces snagging but leaves little room beside the box. Moving the box and rerouting the loose cable restores clearance and eliminates the crossing.",
 				"reroute_cable": "Clearing the box restores clearance. Rerouting removes the cable from the walkway."
 			},
 			"field": "control_option_id",

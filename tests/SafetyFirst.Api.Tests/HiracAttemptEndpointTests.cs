@@ -37,6 +37,10 @@ public sealed class HiracAttemptEndpointTests
         var confirmation = (await results[0].Content.ReadFromJsonAsync<HiracAttemptConfirmation>())!;
         var replay = (await results[1].Content.ReadFromJsonAsync<HiracAttemptConfirmation>())!;
         Assert.Equal(confirmation.AttemptId, replay.AttemptId);
+        Assert.Equal(9, confirmation.Assessment.GetProperty("area_counts").GetProperty("reassessment").GetInt32());
+        Assert.Equal(0m, confirmation.Assessment.GetProperty("area_points").GetProperty("reassessment").GetDecimal());
+        Assert.Contains("reassessment", confirmation.Assessment.GetProperty("unmet_conditions").GetProperty("areas")
+            .EnumerateArray().Select(area => area.GetString()));
         Assert.Equal(1, confirmation.Assessment.GetProperty("area_ratings").GetProperty("reassessment").GetInt32());
         Assert.DoesNotContain(
             confirmation.Assessment.GetProperty("items").EnumerateArray(),

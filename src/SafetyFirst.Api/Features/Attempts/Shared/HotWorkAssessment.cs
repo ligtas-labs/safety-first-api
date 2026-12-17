@@ -27,6 +27,13 @@ internal static class HotWorkAssessment
         {
             area_ratings = area.AreaRatings,
             area_percentages = area.AreaPercentages,
+            area_counts = area.AreaCounts,
+            area_points = area.AreaPoints,
+            unmet_conditions = new
+            {
+                overall_below_three = area.OverallRating < 3,
+                areas = area.AreaRatings.Where(pair => pair.Value < 2).Select(pair => pair.Key)
+            },
             overall_rating = area.OverallRating,
             passes = area.Passes,
             status = "confirmed",
@@ -85,6 +92,15 @@ internal static class HotWorkAssessment
                  && feedback.TryGetProperty(answer.ToString(), out var message))
         {
             details["feedback"] = message.GetString();
+            if (item.Earned < item.Possible)
+            {
+                var fields = stage == "initial" ? Initial : Reassessment;
+                var definition = fields[hazard][field];
+                var choices = definition.DependsOnField is null ? definition.Options
+                    : definition.OptionsByValue![draft.GetProperty(definition.DependsOnField).GetString()!];
+                var scores = criterion.GetProperty("scores");
+                details["best_option_ids"] = choices.Where(id => scores.GetProperty(id).GetInt32() == item.Possible);
+            }
         }
         return details;
     }
