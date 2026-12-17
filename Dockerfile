@@ -11,7 +11,7 @@ RUN dotnet build SafetyFirst.slnx -c Release --no-restore -p:UseAppHost=false \
     && dotnet test SafetyFirst.slnx -c Release --no-build \
     && dotnet publish src/SafetyFirst.Api -c Release --no-build -p:UseAppHost=false -o /out
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-azurelinux3.0-distroless-extra
 WORKDIR /app
 COPY --from=build /out/ ./
 USER $APP_UID
