@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Attempts;
@@ -57,6 +58,13 @@ public sealed class HiracAttemptEndpointTests
     {
         await using var scope = host.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+        if (await db.Set<ScenarioVersion>().AnyAsync(s =>
+            s.VariantCode == "hot_work" && s.VersionNo == 6 &&
+            s.PackageUrl == "https://example.test/hot_work_v6.json"))
+        {
+            return;
+        }
+
         var now = DateTimeOffset.UtcNow;
         var rubric = new RubricVersion
         {
