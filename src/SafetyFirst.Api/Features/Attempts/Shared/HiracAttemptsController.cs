@@ -62,6 +62,17 @@ public sealed class HiracAttemptsController(SafetyFirstDbContext db) : Controlle
             parent = await FindAttempt(learner, parentId, ct);
             if (parent is null || parent.ScenarioVersionId != scenarios[0])
                 return Conflict(new { code = "retry_parent_unavailable" });
+            var visited = new HashSet<Guid>();
+            while (parent.RetryOfId is { } ancestorId)
+            {
+                if (!visited.Add(parent.Id))
+                    return Conflict(new { code = "retry_parent_unavailable" });
+                parent = await db.Set<Attempt>().AsNoTracking().SingleOrDefaultAsync(
+                    attempt => attempt.Id == ancestorId && attempt.LearnerId == learner
+                        && attempt.ScenarioVersionId == scenarios[0], ct);
+                if (parent is null)
+                    return Conflict(new { code = "retry_parent_unavailable" });
+            }
         }
         if (HotWorkAssessment.Validate(input.Worksheets) is { } error)
             return BadRequest(new { code = error });

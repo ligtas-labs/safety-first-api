@@ -85,6 +85,28 @@ public sealed class HiracAttemptEndpointTests
         }
         var retry = input with { ClientAttemptId = Guid.NewGuid(), RetryOfClientAttemptId = input.ClientAttemptId };
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync(url, retry)).StatusCode);
+        var secondRetry = retry with { ClientAttemptId = Guid.NewGuid(), RetryOfClientAttemptId = retry.ClientAttemptId };
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync(url, secondRetry)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync(url, secondRetry)).StatusCode);
+        await using (var scope = host.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+            var corrections = await db.Set<Attempt>().Where(a => a.RetryOfId == confirmation.AttemptId)
+                .Select(a => a.ClientAttemptId).ToArrayAsync();
+            Assert.Contains(retry.ClientAttemptId, corrections);
+            Assert.Contains(secondRetry.ClientAttemptId, corrections);
+            var firstCorrection = await db.Set<Attempt>().SingleAsync(a => a.ClientAttemptId == retry.ClientAttemptId);
+            var secondCorrection = await db.Set<Attempt>().SingleAsync(a => a.ClientAttemptId == secondRetry.ClientAttemptId);
+            secondCorrection.RetryOfId = firstCorrection.Id;
+            await db.SaveChangesAsync();
+        }
+        var thirdRetry = retry with { ClientAttemptId = Guid.NewGuid(), RetryOfClientAttemptId = secondRetry.ClientAttemptId };
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync(url, thirdRetry)).StatusCode);
+        await using (var scope = host.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+            Assert.Equal(confirmation.AttemptId, (await db.Set<Attempt>().SingleAsync(a => a.ClientAttemptId == thirdRetry.ClientAttemptId)).RetryOfId);
+        }
 
         await host.AddStudentAsync(school, "Different learner");
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{url}/{input.ClientAttemptId}")).StatusCode);
