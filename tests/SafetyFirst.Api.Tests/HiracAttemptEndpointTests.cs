@@ -20,6 +20,7 @@ public sealed class HiracAttemptEndpointTests
         var school = await host.AddOrganizationAsync();
         var student = await host.AddStudentAsync(school, "HIRAC learner");
         await PublishCase(host);
+        await PublishCase(host, "unrelated_module");
         using var worksheets = JsonDocument.Parse("""
             {"initial":{"identified":["hot_work_trailing_cable"],"order":["hot_work_trailing_cable"],"drafts":{
               "hot_work_trailing_cable":{"hazard_option_id":"cable_crossing","possible_harm_option_id":"trip_fall",
@@ -47,6 +48,20 @@ public sealed class HiracAttemptEndpointTests
             item => item.GetProperty("stage").GetString() == "reassessment" && item.TryGetProperty("hazard", out _));
         Assert.Equal(HttpStatusCode.Conflict,
             (await host.Client.PostAsJsonAsync(url, input with { DeviceId = Guid.NewGuid() })).StatusCode);
+        await using (var scope = host.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+            Assert.Equal(await db.Set<LearningModule>().Where(m => m.Code == "hot_work").Select(m => m.Id).SingleAsync(),
+                await db.Set<ScenarioVersion>().Where(s => s.Id == db.Set<Attempt>().Where(a => a.Id == confirmation.AttemptId).Select(a => a.ScenarioVersionId).Single()).Select(s => s.ModuleId).SingleAsync());
+            var scenario = await db.Set<ScenarioVersion>().SingleAsync(s => s.ModuleId == db.Set<LearningModule>().Where(m => m.Code == "hot_work").Select(m => m.Id).Single());
+            scenario.Status = "draft";
+            await db.SaveChangesAsync();
+            var unavailable = await host.Client.PostAsJsonAsync(url, input with { ClientAttemptId = Guid.NewGuid() });
+            Assert.Equal(HttpStatusCode.Conflict, unavailable.StatusCode);
+            Assert.Contains("hirac_version_unavailable", await unavailable.Content.ReadAsStringAsync());
+            scenario.Status = "published";
+            await db.SaveChangesAsync();
+        }
         var retry = input with { ClientAttemptId = Guid.NewGuid(), RetryOfClientAttemptId = input.ClientAttemptId };
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync(url, retry)).StatusCode);
 
@@ -58,13 +73,13 @@ public sealed class HiracAttemptEndpointTests
         Assert.Equal(confirmation.AttemptId, saved!.AttemptId);
     }
 
-    private static async Task PublishCase(ApiTestHost host)
+    private static async Task PublishCase(ApiTestHost host, string moduleCode = "hot_work")
     {
         await using var scope = host.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
         if (await db.Set<ScenarioVersion>().AnyAsync(s =>
             s.VariantCode == "hot_work" && s.VersionNo == 6 &&
-            s.PackageUrl == "https://example.test/hot_work_v6.json"))
+            db.Set<LearningModule>().Any(m => m.Id == s.ModuleId && m.Code == moduleCode)))
         {
             return;
         }
@@ -78,7 +93,7 @@ public sealed class HiracAttemptEndpointTests
             PassingRules = JsonSerializer.SerializeToElement(new { }),
             ReviewRecord = JsonSerializer.SerializeToElement(new { })
         };
-        var module = new LearningModule { Id = Guid.NewGuid(), Code = "hot_work", Title = "Hot work", Kind = "tutorial" };
+        var module = new LearningModule { Id = Guid.NewGuid(), Code = moduleCode, Title = "Hot work", Kind = "tutorial" };
         db.AddRange(rubric, module, new ScenarioVersion
         {
             Id = Guid.NewGuid(),
@@ -86,7 +101,7 @@ public sealed class HiracAttemptEndpointTests
             RubricVersionId = rubric.Id,
             VariantCode = "hot_work",
             VersionNo = 6,
-            PackageUrl = "https://example.test/hot_work_v6.json",
+            PackageUrl = "https://example.test/" + moduleCode + ".json",
             PackageSha256 = new string('0', 64),
             Status = "published",
             ReviewedAt = now

@@ -47,8 +47,9 @@ public sealed class HiracAttemptsController(SafetyFirstDbContext db) : Controlle
 
         var scenarios = await (
             from scenario in db.Set<ScenarioVersion>().AsNoTracking()
+            join module in db.Set<LearningModule>() on scenario.ModuleId equals module.Id
             join rubric in db.Set<RubricVersion>() on scenario.RubricVersionId equals rubric.Id
-            where scenario.VariantCode == "hot_work" && scenario.VersionNo == 6
+            where module.Code == HotWorkAssessment.ModuleCode && scenario.VariantCode == "hot_work" && scenario.VersionNo == 6
                 && scenario.Status == "published" && rubric.PublishedAt != null
                 && rubric.VersionLabel == input.RubricVersionId
             select scenario.Id).Take(2).ToArrayAsync(ct);

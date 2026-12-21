@@ -59,6 +59,12 @@ public static class HiracWorksheetValidation
                 || draft.EnumerateObject().GroupBy(field => field.Name, StringComparer.Ordinal).Any(group => group.Count() > 1))
                 return "invalid_drafts";
 
+            if (draft.EnumerateObject().Any(field => field.Name != "hazard_id" && !hazard.ContainsKey(field.Name)))
+                return "invalid_answer_field";
+            if (draft.TryGetProperty("hazard_id", out var hazardId)
+                && (hazardId.ValueKind != JsonValueKind.String || hazardId.GetString() != id))
+                return "invalid_hazard";
+
             foreach (var (name, field) in hazard)
             {
                 var options = field.Options;
