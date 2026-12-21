@@ -55,7 +55,8 @@ public sealed class OpenApiContractTests
         void AssertResponses(string path, string method, params string[] expected)
         {
             var responses = paths.GetProperty(path).GetProperty(method).GetProperty("responses");
-            Assert.Equal(expected, responses.EnumerateObject().Select(response => response.Name).Order());
+            var statuses = path.StartsWith("/api/", StringComparison.Ordinal) ? expected.Append("429") : expected;
+            Assert.Equal(statuses.Order(), responses.EnumerateObject().Select(response => response.Name).Order());
         }
     }
 }

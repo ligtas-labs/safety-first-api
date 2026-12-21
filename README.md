@@ -185,6 +185,9 @@ Provision teachers operationally. Create and verify the person in the intended N
 
 POST /api/organization creates an organization and its manager membership atomically. Use PATCH /api/organization and GET /api/organization/directory as that manager. POST /api/organization/invitations takes an email and uses Resend with the server-side RESEND_API_KEY and RESEND_FROM_EMAIL. The web invitation link carries the token in the fragment. POST /api/organization/invitations/accept takes that token. Invitations expire after three days. Configure and test email delivery separately in each environment.
 
+See the [Resend template setup and variable list](src/SafetyFirst.Api/Common/Email/README.md).
+
+
 Create a course with POST /api/courses (non-blank title, optional code), then create a class offering with POST /api/classes (courseId, startsOn, endsOn, optional stubCode). A nonblank stub code is unique within its course, including archived offerings. Stub codes are trimmed and normalized to uppercase. Create and edit return 409 when the code is already in use. Class titles are read from the linked course. The owning teacher can issue or renew a code with POST /api/classes/{classId}/join-code or replace it with ?replace=true. A replaced or expired code cannot be used. A class must remain active for its code to work.
 
 GET /api/courses/catalog?offset=0&limit=10 returns the teacher catalog page as items, total, offset, and limit. Offsets are zero-based, and limit accepts 1 to 50. Search matches course title or code. Use activity=with-classes or activity=without-classes to filter by your active offerings. The sort parameter accepts title, code, or classes, and direction accepts asc or desc. Matching records are counted before pagination. Each item includes the caller's active class count for that course. GET /api/courses remains the unpaginated lookup used for course navigation.
@@ -212,3 +215,11 @@ Sign-out is local to the client. Web clears the Neon session and account query c
 Run recovery on the same Neon Auth branch as the original sign-in. After using a reset link, sign in again and compare the `GET /api/account` ID with the previous profile. The API resolves the same verified Neon subject to the same Safety First UUID. Keep test emails and reset links in the authorized test mailbox.
 
 For a coordinated release, verify the API and the matching Neon Auth configuration first. Then activate the web build with the same branch and API values, confirm the Android App Links association, and test the exported Android build against those endpoints. Use synthetic student and teacher accounts for the live smoke check.
+
+### Organization onboarding and branded email
+
+Set `PlatformAdministration__SuperadminSubjects__0` to the first platform superadmin’s verified Neon Auth subject. Additional entries use consecutive numeric suffixes. The value belongs in the API runtime configuration.
+
+Set `WebOrigin` to the HTTPS web deployment and configure `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. The sender must be verified in Resend. The templates use a Resend-hosted logo.
+
+After deploying the API and web to development, register `https://<api-host>/api/auth/email-webhook` with the development Neon Auth instance and subscribe to `send.otp` and `send.magic_link`. Send a verification message and a password reset to a test mailbox and verify delivery before configuring any other branch. Neon replaces default delivery for subscribed events. See the [Neon Auth webhook guide](https://neon.com/docs/auth/guides/webhooks).
