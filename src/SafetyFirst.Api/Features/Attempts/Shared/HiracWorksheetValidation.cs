@@ -22,6 +22,9 @@ public static class HiracWorksheetValidation
             || !worksheets.TryGetProperty("reassessment", out var reassessment))
             return "missing_stage";
 
+        if (!HasOnlyUniqueProperties(worksheets, ["initial", "reassessment"]))
+            return "invalid_worksheets";
+
         return ValidateStage(initial, initialHazards, allowEmpty: false)
             ?? ValidateStage(reassessment, reassessmentHazards, allowEmpty: true);
     }
@@ -36,6 +39,9 @@ public static class HiracWorksheetValidation
             || !ReadUniqueStrings(identified, out var identifiedIds)
             || !worksheet.TryGetProperty("drafts", out var drafts)
             || drafts.ValueKind != JsonValueKind.Object)
+            return "invalid_stage";
+
+        if (!HasOnlyUniqueProperties(worksheet, ["identified", "order", "drafts"]))
             return "invalid_stage";
 
         if (!allowEmpty && identifiedIds.Count == 0)
@@ -93,6 +99,13 @@ public static class HiracWorksheetValidation
             }
         }
         return null;
+    }
+
+    private static bool HasOnlyUniqueProperties(JsonElement value, IReadOnlyCollection<string> allowed)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        return value.EnumerateObject().All(property => allowed.Contains(property.Name, StringComparer.Ordinal)
+            && names.Add(property.Name));
     }
 
     private static bool ReadUniqueStrings(JsonElement array, out HashSet<string> values)

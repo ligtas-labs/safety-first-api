@@ -33,6 +33,27 @@ public sealed class HiracAttemptEndpointTests
             "hot_work_v6", "hot_work_reassessment_v4", "hot_work_rubric_v1", now.AddMinutes(-5), now,
             worksheets.RootElement);
         const string url = "/api/attempts/hirac";
+        var validJson = worksheets.RootElement.GetRawText();
+        var emptyStage = "\"reassessment\":{\"identified\":[],\"order\":[],\"drafts\":{}}";
+        var malformedWorksheets = new[]
+        {
+            validJson.Insert(1, "\"extra\":\"\\u0000\","),
+            validJson.Insert(1, emptyStage + ","),
+            validJson.Replace("\"initial\":{", "\"initial\":{\"extra\":\"\\u0000\","),
+            validJson.Replace("\"initial\":{", "\"initial\":{\"order\":[],"),
+            validJson.Replace(emptyStage, "\"reassessment\":{\"extra\":true,\"identified\":[],\"order\":[],\"drafts\":{}}"),
+            validJson.Replace(emptyStage, "\"reassessment\":{\"identified\":[],\"identified\":[],\"order\":[],\"drafts\":{}}")
+        };
+        foreach (var malformed in malformedWorksheets)
+        {
+            using var document = JsonDocument.Parse(malformed);
+            var rejectedId = Guid.NewGuid();
+            var rejected = await host.Client.PostAsJsonAsync(url, input with { ClientAttemptId = rejectedId, Worksheets = document.RootElement });
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            await using var scope = host.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+            Assert.False(await db.Set<Attempt>().AnyAsync(a => a.ClientAttemptId == rejectedId));
+        }
         var results = await Task.WhenAll(host.Client.PostAsJsonAsync(url, input), host.Client.PostAsJsonAsync(url, input));
         Assert.All(results, result => Assert.Equal(HttpStatusCode.OK, result.StatusCode));
         var confirmation = (await results[0].Content.ReadFromJsonAsync<HiracAttemptConfirmation>())!;
