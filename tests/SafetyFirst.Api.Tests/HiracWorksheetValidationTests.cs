@@ -17,6 +17,22 @@ public class HiracWorksheetValidationTests
             }
         };
 
+    [Theory]
+    [InlineData("obsolete", "true", "invalid_answer_field")]
+    [InlineData("likelihod_id", "3", "invalid_answer_field")]
+    [InlineData("hazard_id", "\"other\"", "invalid_hazard")]
+    [InlineData("hazard_id", "\"cable\"", null)]
+    public void ValidatesSubmittedFieldNamesAndMetadata(string name, string value, string? error)
+    {
+        var draft = JsonSerializer.Deserialize<Dictionary<string, object?>>("""{"likelihood_id":5,"exposed_group_ids":["workers"],"control_reason_id":"reason_a"}""")!;
+        draft[name] = JsonSerializer.Deserialize<JsonElement>(value);
+        var stage = new { identified = new[] { "cable" }, order = new[] { "cable" }, drafts = new Dictionary<string, object> { ["cable"] = draft } };
+        var empty = new { identified = Array.Empty<string>(), order = Array.Empty<string>(), drafts = new { } };
+        Assert.Equal(error, HiracWorksheetValidation.Validate(JsonSerializer.SerializeToElement(new { initial = stage, reassessment = empty }), Hazards, Hazards));
+        if (error is not null)
+            Assert.Equal(error, HiracWorksheetValidation.Validate(JsonSerializer.SerializeToElement(new { initial = new { identified = new[] { "cable" }, order = new[] { "cable" }, drafts = new Dictionary<string, object> { ["cable"] = new { likelihood_id = 5, exposed_group_ids = new[] { "workers" }, control_reason_id = "reason_a" } } }, reassessment = stage }), Hazards, Hazards));
+    }
+
     [Fact]
     public void AcceptsAnExplicitlySubmittedEmptyReassessment()
     {

@@ -9,6 +9,7 @@ internal static class HotWorkAssessment
     private static readonly Dictionary<string, IReadOnlyDictionary<string, HiracAnswerField>> Initial = ReadStage("initial");
     private static readonly Dictionary<string, IReadOnlyDictionary<string, HiracAnswerField>> Reassessment = ReadStage("reassessment");
 
+    public static string ModuleCode => Definition.GetProperty("moduleCode").GetString()!;
     public static string CaseVersionId => Definition.GetProperty("caseVersionId").GetString()!;
     public static string ReassessmentVersionId => Definition.GetProperty("reassessmentVersionId").GetString()!;
     public static string RubricVersionId => Definition.GetProperty("rubricVersionId").GetString()!;

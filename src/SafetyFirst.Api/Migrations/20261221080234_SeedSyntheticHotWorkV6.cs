@@ -40,19 +40,19 @@ namespace SafetyFirst.Api.Migrations
                                                    package_url, package_sha256, status, reviewed_at)
                     SELECT 'bf7c9866-97cc-48c1-b0c4-32806e0605e3', module_key, rubric_key, 'hot_work', 6,
                            'https://example.test/hot_work_v6.json',
-                           'b9e710dce6ab6594857ac0fc81149db71300238ab6576542643d896325d49599', 'published', now()
+                           '5c3fb75eb65d4a273a6d7bf756e0efd97b78278ef798585e18df52810e602d8c', 'published', now()
                     FROM rubric_versions WHERE id = rubric_key AND published_at IS NOT NULL
                         AND review_record @> '{"synthetic":true}'
                     ON CONFLICT DO NOTHING;
 
-                    IF (SELECT count(*) FROM scenario_versions WHERE variant_code = 'hot_work' AND version_no = 6) <> 1
+                    IF (SELECT count(*) FROM scenario_versions WHERE module_id = module_key AND variant_code = 'hot_work' AND version_no = 6) <> 1
                        OR NOT EXISTS (
                            SELECT FROM scenario_versions s JOIN rubric_versions r ON r.id = s.rubric_version_id
                            WHERE s.module_id = module_key AND s.rubric_version_id = rubric_key
                              AND s.variant_code = 'hot_work' AND s.version_no = 6 AND s.status = 'published'
                              AND r.published_at IS NOT NULL AND s.reviewed_at IS NOT NULL
                              AND s.package_url = 'https://example.test/hot_work_v6.json'
-                             AND (s.package_sha256 = 'b9e710dce6ab6594857ac0fc81149db71300238ab6576542643d896325d49599'
+                             AND (s.package_sha256 = '5c3fb75eb65d4a273a6d7bf756e0efd97b78278ef798585e18df52810e602d8c'
                                   OR s.package_sha256 = repeat('0', 64) AND r.review_record = '{}'::jsonb)
                        ) THEN
                         RAISE EXCEPTION 'Incompatible Hot Work fixture. Use a fresh disposable database';
