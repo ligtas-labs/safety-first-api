@@ -6,28 +6,37 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SafetyFirst.Api.Data;
 using SafetyFirst.Api.Features.Content;
-using SafetyFirst.Api.Features.Organizations;
 
 namespace SafetyFirst.Api.Features.Attempts;
 
 public sealed record HiracAttemptUpload(
     Guid ClientAttemptId, Guid DeviceId, Guid? RetryOfClientAttemptId,
     string CaseVersionId, string ReassessmentVersionId, string RubricVersionId,
-    DateTimeOffset StartedAt, DateTimeOffset CompletedAt, JsonElement Worksheets);
+    DateTimeOffset StartedAt, DateTimeOffset CompletedAt, JsonElement Worksheets)
+{
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, JsonElement>? Evidence { get; init; }
+}
 
 public sealed record HiracAttemptConfirmation(Guid AttemptId, Guid ClientAttemptId, JsonElement Assessment);
 
-[Authorize, ApiController, Route("api/attempts/hirac")]
-public sealed class HiracAttemptsController(SafetyFirstDbContext db) : ControllerBase
+[Authorize, ApiController, Route(AttemptHistory.Prefix + "/hirac")]
+public sealed partial class HiracAttemptsController(SafetyFirstDbContext db, IWebHostEnvironment environment) : ControllerBase
 {
-    private const string SnapshotType = "hirac_worksheet_snapshot";
+    private const string SnapshotType = AttemptHistory.Snapshot;
     private const string ScorerVersion = "hirac_v1";
 
     [HttpPost]
+    [ProducesResponseType<HiracAttemptConfirmation>(200)]
+    [ProducesResponseType<AttemptError>(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType<AttemptError>(409)]
+    [ProducesResponseType(413)]
     [RequestSizeLimit(65_536)]
-    public async Task<IActionResult> Upload(HiracAttemptUpload input, CancellationToken ct)
+    public async Task<IActionResult> UploadAsync(HiracAttemptUpload input, CancellationToken ct)
     {
-        if (await LearnerId(ct) is not { } learner)
+        if (await AttemptHistory.GetLearnerIdAsync(db, User, ct) is not { } learner)
             return Forbid();
         if (input.ClientAttemptId == Guid.Empty || input.DeviceId == Guid.Empty
             || input.StartedAt == default || input.CompletedAt < input.StartedAt
@@ -36,9 +45,16 @@ public sealed class HiracAttemptsController(SafetyFirstDbContext db) : Controlle
             return BadRequest(new { code = "invalid_attempt_metadata" });
 
         var hash = Hash(input);
-        var existing = await FindAttempt(learner, input.ClientAttemptId, ct);
+        var existing = await FindAttemptAsync(learner, input.ClientAttemptId, ct);
         if (existing is not null)
-            return existing.PayloadHash == hash ? await Confirmation(existing, ct) : Collision();
+            return existing.PayloadHash == hash ? await ConfirmationAsync(existing, ct) : Collision();
+
+        if (input.Evidence is { Count: > 0 })
+        {
+            if (input.CaseVersionId != "synthetic_wah_case_1" || (!environment.IsDevelopment() && !environment.IsEnvironment("Testing")))
+                return Conflict(new { code = "unsupported_hirac_version" });
+            return await UploadHeight(input, learner, hash, ct);
+        }
 
         if (input.CaseVersionId != HotWorkAssessment.CaseVersionId
             || input.ReassessmentVersionId != HotWorkAssessment.ReassessmentVersionId
@@ -59,7 +75,7 @@ public sealed class HiracAttemptsController(SafetyFirstDbContext db) : Controlle
         Attempt? parent = null;
         if (input.RetryOfClientAttemptId is { } parentId)
         {
-            parent = await FindAttempt(learner, parentId, ct);
+            parent = await FindAttemptAsync(learner, parentId, ct);
             if (parent is null || parent.ScenarioVersionId != scenarios[0])
                 return Conflict(new { code = "retry_parent_unavailable" });
             var visited = new HashSet<Guid>();
@@ -117,32 +133,33 @@ public sealed class HiracAttemptsController(SafetyFirstDbContext db) : Controlle
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             db.ChangeTracker.Clear();
-            existing = await FindAttempt(learner, input.ClientAttemptId, ct);
+            existing = await FindAttemptAsync(learner, input.ClientAttemptId, ct);
             if (existing is null)
                 throw;
-            return existing.PayloadHash == hash ? await Confirmation(existing, ct) : Collision();
+            return existing.PayloadHash == hash ? await ConfirmationAsync(existing, ct) : Collision();
         }
         return Ok(new HiracAttemptConfirmation(attempt.Id, attempt.ClientAttemptId, assessment));
     }
 
     [HttpGet("{clientAttemptId:guid}")]
-    public async Task<IActionResult> Get(Guid clientAttemptId, CancellationToken ct)
+    [ProducesResponseType<HiracAttemptConfirmation>(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetAsync(Guid clientAttemptId, CancellationToken ct)
     {
-        if (await LearnerId(ct) is not { } learner)
+        if (await AttemptHistory.GetLearnerIdAsync(db, User, ct) is not { } learner)
             return Forbid();
-        var attempt = await FindAttempt(learner, clientAttemptId, ct);
-        return attempt is null ? NotFound() : await Confirmation(attempt, ct);
+        var attempt = await FindAttemptAsync(learner, clientAttemptId, ct);
+        return attempt is null ? NotFound() : await ConfirmationAsync(attempt, ct);
     }
 
-    private Task<Guid?> LearnerId(CancellationToken ct) => db.CallerMembership(User)
-        .Where(member => member.User.Role == "student")
-        .Select(member => (Guid?)member.UserId).SingleOrDefaultAsync(ct);
-
-    private Task<Attempt?> FindAttempt(Guid learner, Guid clientAttemptId, CancellationToken ct) =>
+    private Task<Attempt?> FindAttemptAsync(Guid learner, Guid clientAttemptId, CancellationToken ct) =>
         db.Set<Attempt>().AsNoTracking().SingleOrDefaultAsync(
             attempt => attempt.LearnerId == learner && attempt.ClientAttemptId == clientAttemptId, ct);
 
-    private async Task<IActionResult> Confirmation(Attempt attempt, CancellationToken ct)
+    private async Task<IActionResult> ConfirmationAsync(Attempt attempt, CancellationToken ct)
     {
         var snapshot = await db.Set<AttemptEvent>().AsNoTracking().SingleOrDefaultAsync(
             item => item.AttemptId == attempt.Id && item.EventType == SnapshotType, ct);

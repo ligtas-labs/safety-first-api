@@ -1,3 +1,4 @@
+using SafetyFirst.Api.Features.Attempts;
 using Microsoft.EntityFrameworkCore;
 using SafetyFirst.Api.Features.Courses;
 using SafetyFirst.Api.Features.Organizations;
@@ -20,5 +21,12 @@ public sealed class SafetyFirstDbContext(DbContextOptions<SafetyFirstDbContext> 
         modelBuilder.Entity<TeacherInvitation>().Property(i => i.SentAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         modelBuilder.Entity<TeacherJoinRequest>().Property(r => r.RequestedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         InitialSchema.Configure(modelBuilder);
+        var slot = modelBuilder.Entity<PracticeSlot>();
+        slot.ToTable("practice_slots");
+        slot.HasKey(x => new { x.LearnerId, x.ModuleCode });
+        slot.HasOne<Features.Identity.UserAccount>().WithMany().HasForeignKey(x => x.LearnerId);
+        slot.Property(x => x.Revision).IsConcurrencyToken();
+        slot.Property(x => x.GuidedDraft).HasColumnType("jsonb");
+        slot.Property(x => x.IndependentDraft).HasColumnType("jsonb");
     }
 }

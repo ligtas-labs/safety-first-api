@@ -40,7 +40,7 @@ namespace SafetyFirst.Api.Migrations
                 defaultValueSql: "CURRENT_TIMESTAMP");
 
             // Existing invitation links were issued with a fixed 72-hour lifetime.
-            migrationBuilder.Sql("UPDATE teacher_invitations SET sent_at = expires_at - interval '72 hours' WHERE isfinite(expires_at)");
+            migrationBuilder.Sql("UPDATE teacher_invitations SET sent_at = expires_at - interval '72 hours' WHERE isfinite(expires_at);");
 
         }
 

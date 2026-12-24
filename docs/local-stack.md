@@ -31,9 +31,9 @@ Set `SAFETYFIRST_TEST_POSTGRES_PORT` to the port of a disposable local PostgreSQ
 
 `POST /api/attempts/hirac` accepts both submitted worksheets from an active, verified student account. Mobile sends the client attempt ID, installation ID, optional retry parent, case and rubric versions, timestamps, and the identified hazards, priority order and answers for each stage. Read the saved confirmation with `GET /api/attempts/hirac/{clientAttemptId}`.
 
-The current server bundles `hot_work_v6.json`, exported from the Godot case and rubric by `tests/export_hot_work_contract.gd` in the Mobile repository. The endpoint resolves it within learning module `hot_work` to the published scenario with variant code `hot_work`, version `6`, and a published rubric with version label `hot_work_rubric_v1`. The deployment database needs those published content records before accepting attempts. The endpoint responds with `hirac_version_unavailable` until the expected records are available.
+The current server bundles `hot_work_v6.json`, exported from the Godot case and rubric by `tests/export_hot_work_contract.gd` in the Mobile repository. The endpoint resolves it within module `hot_work` to the published scenario with variant code `hot_work`, version `6`, and a published rubric with version label `hot_work_rubric_v1`. The deployment database needs those published content records before accepting attempts. The endpoint responds with `hirac_version_unavailable` until the expected records are available.
 
-The PostgreSQL endpoint test provisions its own published case in a disposable database. It covers concurrent retries of the same request, conflicts, corrective retry ancestry and owner-only retrieval. Use the focused suite with `dotnet test SafetyFirst.slnx -c Release --filter FullyQualifiedName~Hirac`.
+The PostgreSQL test host opts into the synthetic migration on a fresh disposable database. Corrective retries resolve to the original attempt even when the mobile checkpoint points to an earlier retry. It covers concurrent retries of the same request, conflicts, corrective retry ancestry and owner-only retrieval. Use the focused suite with `dotnet test SafetyFirst.slnx -c Release --filter FullyQualifiedName~Hirac`.
 
 ## Web
 

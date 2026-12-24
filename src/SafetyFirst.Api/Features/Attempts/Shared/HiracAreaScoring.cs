@@ -1,6 +1,6 @@
 namespace SafetyFirst.Api.Features.Attempts;
 
-public sealed record HiracItemScore(string Area, int Earned, int Possible);
+public sealed record HiracItemScore(string Area, int Earned, int Possible, bool Essential = false);
 
 public sealed record HiracAssessmentScore(
     IReadOnlyDictionary<string, int> AreaRatings,
@@ -18,9 +18,11 @@ public static class HiracAreaScoring
         var percentages = new Dictionary<string, decimal>(StringComparer.Ordinal);
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         var points = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        var essentialsMet = true;
         foreach (var area in applicableItems.GroupBy(item => item.Area, StringComparer.Ordinal))
         {
             // Both supported maxima divide evenly into three units per item.
+            essentialsMet &= area.All(item => !item.Essential || item.Earned == item.Possible);
             long maximum = 3L * area.Count();
             long earned = area.Sum(EarnedUnits);
             counts.Add(area.Key, area.Count());
@@ -42,7 +44,7 @@ public static class HiracAreaScoring
             counts,
             points,
             (decimal)total / ratings.Count,
-            total >= 3L * ratings.Count && ratings.Values.All(rating => rating >= 2));
+            essentialsMet && total >= 3L * ratings.Count && ratings.Values.All(rating => rating >= 2));
     }
 
     private static long EarnedUnits(HiracItemScore item)
