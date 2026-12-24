@@ -12,12 +12,16 @@ namespace SafetyFirst.Api.Features.Attempts;
 public sealed record HiracAttemptUpload(
     Guid ClientAttemptId, Guid DeviceId, Guid? RetryOfClientAttemptId,
     string CaseVersionId, string ReassessmentVersionId, string RubricVersionId,
-    DateTimeOffset StartedAt, DateTimeOffset CompletedAt, JsonElement Worksheets);
+    DateTimeOffset StartedAt, DateTimeOffset CompletedAt, JsonElement Worksheets)
+{
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, JsonElement>? Evidence { get; init; }
+}
 
 public sealed record HiracAttemptConfirmation(Guid AttemptId, Guid ClientAttemptId, JsonElement Assessment);
 
 [Authorize, ApiController, Route(AttemptHistory.Prefix + "/hirac")]
-public sealed class HiracAttemptsController(SafetyFirstDbContext db) : ControllerBase
+public sealed partial class HiracAttemptsController(SafetyFirstDbContext db, IWebHostEnvironment environment) : ControllerBase
 {
     private const string SnapshotType = AttemptHistory.Snapshot;
     private const string ScorerVersion = "hirac_v1";
@@ -44,6 +48,13 @@ public sealed class HiracAttemptsController(SafetyFirstDbContext db) : Controlle
         var existing = await FindAttemptAsync(learner, input.ClientAttemptId, ct);
         if (existing is not null)
             return existing.PayloadHash == hash ? await ConfirmationAsync(existing, ct) : Collision();
+
+        if (input.Evidence is { Count: > 0 })
+        {
+            if (input.CaseVersionId != "synthetic_wah_case_1" || (!environment.IsDevelopment() && !environment.IsEnvironment("Testing")))
+                return Conflict(new { code = "unsupported_hirac_version" });
+            return await UploadHeight(input, learner, hash, ct);
+        }
 
         if (input.CaseVersionId != HotWorkAssessment.CaseVersionId
             || input.ReassessmentVersionId != HotWorkAssessment.ReassessmentVersionId

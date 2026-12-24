@@ -14,6 +14,112 @@ namespace SafetyFirst.Api.Tests;
 public sealed class HiracAttemptEndpointTests
 {
     [LocalPostgresFact]
+    public async Task RecoveryPreservesDraftAndRejectsOldDevice()
+    {
+        await using var host = await ApiTestHost.StartAsync();
+        var org = await host.AddOrganizationAsync();
+        await host.AddStudentAsync(org, "Offline learner");
+        const string url = "/api/attempts/hirac/";
+        var deviceId = Guid.NewGuid();
+        var setup = await host.Client.PostAsJsonAsync(url + "setup", new { deviceId });
+        var slot = await setup.Content.ReadFromJsonAsync<JsonElement>();
+        var id = slot.GetProperty("baselineId").GetGuid();
+        var body = new { deviceId, authorityRevision = 1, revision = 0, mode = "independent", checkpoint = new { clientAttemptId = id, stage = "initial" } };
+        (await host.Client.PutAsJsonAsync(url + "draft", body)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync(url + "draft", body)).StatusCode);
+        var transfer = await host.Client.PostAsJsonAsync(url + "setup", new { deviceId = Guid.NewGuid(), recoverRevision = 1 });
+        var recovered = await transfer.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(id, recovered.GetProperty("independent").GetProperty("clientAttemptId").GetGuid());
+        Assert.Equal(2, recovered.GetProperty("authorityRevision").GetInt32());
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync(url + "draft", body)).StatusCode);
+        Assert.Equal(0, (await host.Client.GetFromJsonAsync<JsonElement>("/api/attempts")).GetProperty("total").GetInt32());
+    }
+
+    [LocalPostgresFact]
+    public async Task WorkAtHeightRequiresGuidanceAndScoresFrozenStages()
+    {
+        await using var host = await ApiTestHost.StartAsync();
+        var org = await host.AddOrganizationAsync();
+        var student = await host.AddStudentAsync(org, "Height learner");
+        const string url = "/api/attempts/hirac";
+        var input = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "Fixtures", "hirac_work_at_height_proposed.json")))!;
+        var setup = await host.Client.PostAsJsonAsync(url + "/setup", new { deviceId = input["deviceId"]!.ToString() });
+        setup.EnsureSuccessStatusCode();
+        var slot = await setup.Content.ReadFromJsonAsync<JsonElement>();
+        input["clientAttemptId"] = slot.GetProperty("baselineId").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync(url, input)).StatusCode);
+        var guided = input.DeepClone();
+        guided["clientAttemptId"] = input["prerequisiteId"]!.GetValue<string>();
+        guided["prerequisiteId"] = null;
+        guided["mode"] = "guided";
+        guided["variantId"] = "synthetic_wah_variant_2";
+        guided["eventId"] = "delivery";
+        guided["worksheets"]!["initial"] = input["worksheets"]!["reassessment"]!.DeepClone();
+        guided["localAssessment"] = null;
+        (await host.Client.PostAsJsonAsync(url, guided)).EnsureSuccessStatusCode();
+        var invalid = input.DeepClone();
+        invalid["generatedHazardIds"]![0] = "unknown";
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync(url, invalid)).StatusCode);
+        invalid = input.DeepClone();
+        invalid["worksheets"]!["initial"]!["drafts"]!["equipment"]!["control_option_id"] = "unknown";
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync(url, invalid)).StatusCode);
+        var wrongOwner = await host.AddStudentAsync(org, "Other device");
+        var other = await host.Client.PostAsJsonAsync(url + "/setup", new { deviceId = input["deviceId"]!.ToString() });
+        var foreign = input.DeepClone();
+        foreign["clientAttemptId"] = (await other.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("baselineId").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync(url, foreign)).StatusCode);
+        host.SignIn(student);
+        input["localAssessment"]!["passes"] = true;
+        // Deliberately reject the final write in the isolated test database.
+        await using (var scope = host.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SafetyFirstDbContext>();
+            await db.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE assessment_results ADD CONSTRAINT fixture_abort_height
+                CHECK (scorer_version <> 'provisional_wah_1') NOT VALID
+                """);
+            try
+            {
+                try
+                {
+                    var rejected = await host.Client.PostAsJsonAsync(url, input);
+                    Assert.Equal(HttpStatusCode.InternalServerError, rejected.StatusCode);
+                }
+                catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { ConstraintName: "fixture_abort_height" })
+                {
+                    // TestServer can propagate an unhandled exception instead of returning HTTP 500.
+                }
+                var baseline = slot.GetProperty("baselineId").GetGuid();
+                Assert.False(await db.Set<Attempt>().AnyAsync(a => a.ClientAttemptId == baseline));
+                Assert.Null((await db.Set<PracticeSlot>().SingleAsync(s => s.BaselineId == baseline)).LastIndependentId);
+            }
+            finally
+            {
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE assessment_results DROP CONSTRAINT fixture_abort_height");
+            }
+        }
+        var replies = await Task.WhenAll(host.Client.PostAsJsonAsync(url, input), host.Client.PostAsJsonAsync(url, input));
+        foreach (var reply in replies)
+            reply.EnsureSuccessStatusCode();
+        var confirmed = (await replies[0].Content.ReadFromJsonAsync<HiracAttemptConfirmation>())!;
+        Assert.Equal(confirmed.AttemptId, (await replies[1].Content.ReadFromJsonAsync<HiracAttemptConfirmation>())!.AttemptId);
+        Assert.False(confirmed.Assessment.GetProperty("passes").GetBoolean());
+        Assert.Equal(25m / 7, confirmed.Assessment.GetProperty("overall_rating").GetDecimal());
+        var history = await host.Client.GetFromJsonAsync<JsonElement>("/api/attempts?limit=1&offset=1");
+        var progress = Assert.Single(history.GetProperty("progress").EnumerateArray());
+        Assert.Equal(1, progress.GetProperty("guidedCount").GetInt32());
+        Assert.Equal(confirmed.AttemptId, progress.GetProperty("baseline").GetProperty("attemptId").GetGuid());
+        Assert.Equal("retry", progress.GetProperty("best").GetProperty("passOrRetry").GetString());
+        input["eventId"] = "delivery";
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync(url, input)).StatusCode);
+        host.SignIn(wrongOwner);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync(url + "/" + confirmed.ClientAttemptId)).StatusCode);
+        host.SignIn(student);
+        (await host.Client.GetAsync("/api/attempts/" + confirmed.AttemptId)).EnsureSuccessStatusCode();
+    }
+
+    [LocalPostgresFact]
     public async Task PersistsOneOwnerScopedAssessmentAndLinksCorrectiveRetry()
     {
         await using var host = await ApiTestHost.StartAsync();

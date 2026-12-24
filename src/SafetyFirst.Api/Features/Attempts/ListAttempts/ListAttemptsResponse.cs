@@ -14,3 +14,8 @@ public record AttemptSummaryResponse(
     DateTimeOffset ReceivedAt,
     decimal OverallRating,
     string PassOrRetry);
+
+public sealed record GradeSummary(Guid AttemptId, decimal OverallRating, string PassOrRetry);
+public sealed record CaseProgress(string ModuleCode, string ModuleTitle, int GuidedCount,
+    GradeSummary? Baseline, GradeSummary? Latest, GradeSummary? Best);
+public sealed record AttemptPageResponse(AttemptSummaryResponse[] Items, int Total, int Offset, int Limit, CaseProgress[] Progress);
