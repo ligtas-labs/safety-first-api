@@ -28,7 +28,7 @@ public sealed partial class TeacherRequestsController
         catch (DbUpdateConcurrencyException) { return Conflict(); }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex)) { return Conflict(); }
         if (request.User.DisabledAt is null)
-            await Notify(request.User.Email, manager.OrganizationId, userId, $"teacher-request-{decision}", ct);
+            await Notify(request.User.Email, manager.OrganizationId, userId, input.Approved, ct);
         return NoContent();
     }
 }

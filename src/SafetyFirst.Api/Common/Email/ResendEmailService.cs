@@ -22,11 +22,8 @@ internal sealed class ResendEmailService(IConfiguration config, IHttpClientFacto
             logger.LogWarning("Missing sender configuration or invalid recipient for {Template}", message.Template);
             return false;
         }
-        var name = message.Template == "account-invitation" ? "INVITATION" : message.Template.Replace('-', '_').ToUpperInvariant();
-        var id = config[$"RESEND_{name}_TEMPLATE_ID"]?.Trim();
         var from = config["RESEND_FROM_EMAIL"];
         var to = new[] { recipient };
-        if (string.IsNullOrWhiteSpace(id)) id = message.Template;
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config["RESEND_API_KEY"]);
         request.Headers.Add("Idempotency-Key", idempotencyKey);
@@ -36,7 +33,7 @@ internal sealed class ResendEmailService(IConfiguration config, IHttpClientFacto
             to,
             template = new
             {
-                id,
+                id = message.Template,
                 variables = message.Variables.ToDictionary(pair => pair.Key, pair =>
                     pair.Key == "ORGANIZATION_NAME" ? WebUtility.HtmlEncode(pair.Value) : pair.Value)
             }

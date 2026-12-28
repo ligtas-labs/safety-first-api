@@ -33,7 +33,11 @@ RESEND_FROM_EMAIL='Safety First <accounts@your-verified-domain.example>'
 - Match the database and Neon Auth branch. Set the web repository's `PRODUCTION_NEON_AUTH_URL` or `STAGING_NEON_AUTH_URL` to the same auth URL. For development, set `STAGING_API_URL` to the API origin. Rebuild the web image after changing these build variables.
 - Add `WebOrigin` to Neon Auth trusted domains. Use `/mobile/login` and `/mobile/consent` on that origin for the OAuth server pages. Register the full HTTPS `/mobile/callback` URL on the public Android client and allow the API resource above. Match the APK's `auth_url`, `client_id`, `api_origin`, and `web_origin` to these settings. Rebuild the native library and APK after changing them.
 - Set the superadmin subject to the account's immutable ID. The API also checks email verification. Compose maps the first subject. Map additional indexed entries explicitly if required.
-- Verify the sender domain and publish the [Resend templates and variables](../src/SafetyFirst.Api/Common/Email/README.md). Empty `RESEND_*_TEMPLATE_ID` settings select the documented aliases. For example, override `RESEND_INVITATION_TEMPLATE_ID` only if the invitation template differs from `account-invitation`. Disable click tracking for invitation and authentication links.
+- Verify the sender domain and publish the [Resend templates and variables](../src/SafetyFirst.Api/Common/Email/README.md). Use the published aliases in ResendTemplates.cs for both environments. Configure Neon Auth send.otp and send.magic_link on each branch with its matching API /api/auth/email-webhook and NEON_AUTH_BASE_URL. Disable click tracking for invitation and authentication links.
+
+The release workflow changes image digests only. Sync the reviewed Compose configuration to /opt/safety-first/compose.yaml and remove obsolete Resend template ID overrides from the server .env after confirming the aliases. Keep the sending key and verified sender on the server. Compose requires both, WebOrigin and NEON_AUTH_BASE_URL.
+
+Custom SMTP alone does not call the API template registry. Check webhook scope before enabling events. Never forward development codes to production. Verify a fresh sign-up and an invitation in a controlled inbox for each environment. Confirm the branded code works, links use the expected origin and Resend reports delivery. A healthy readiness endpoint does not test mail.
 
 ## Roll out and verify changes
 
