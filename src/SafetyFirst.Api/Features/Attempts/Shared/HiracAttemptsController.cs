@@ -51,6 +51,10 @@ public sealed partial class HiracAttemptsController(SafetyFirstDbContext db, IWe
 
         if (input.Evidence is { Count: > 0 })
         {
+            // Shared development runs the production container. The draft exists
+            // only on databases explicitly opted into the field preview.
+            if (input.CaseVersionId == "wah_site_1")
+                return await SaveFieldPractice(input, learner, hash, ct);
             if (input.CaseVersionId != "synthetic_wah_case_1" || (!environment.IsDevelopment() && !environment.IsEnvironment("Testing")))
                 return Conflict(new { code = "unsupported_hirac_version" });
             return await UploadHeight(input, learner, hash, ct);

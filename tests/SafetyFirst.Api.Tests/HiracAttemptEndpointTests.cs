@@ -14,6 +14,71 @@ namespace SafetyFirst.Api.Tests;
 public sealed class HiracAttemptEndpointTests
 {
     [LocalPostgresFact]
+    public async Task FieldPracticeReplayIsPrivateAndUngraded()
+    {
+        await using var host = await ApiTestHost.StartAsync(environment: "Production");
+        var org = await host.AddOrganizationAsync();
+        await host.AddStudentAsync(org, "Field learner");
+        var draft = new
+        {
+            hazard_id = "equipment",
+            hazard_option_id = "choice_0",
+            possible_harm_option_id = "choice_0",
+            existing_control_option_id = "choice_0",
+            control_option_id = "choice_0",
+            control_reason_id = "choice_1",
+            exposed_group_ids = new[] { "choice_0" },
+            likelihood_id = 2,
+            severity_id = 3
+        };
+        var sheet = new { records = new { log = "P-17", plate = "P-19", permit = "West Gate" }, identified = new[] { "equipment" }, order = new[] { "equipment" }, drafts = new { equipment = draft } };
+        var payload = new
+        {
+            clientAttemptId = Guid.NewGuid(),
+            deviceId = Guid.NewGuid(),
+            caseVersionId = "wah_site_1",
+            reassessmentVersionId = "wah_change_1",
+            rubricVersionId = "wah_field_1",
+            mode = "practice",
+            startedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            completedAt = DateTimeOffset.UtcNow,
+            eventId = "equipment",
+            variants = new { equipment = "equipment", edge_bay = "edge_bay", platform = "platform", objects = "objects0" },
+            decisions = new { initial = "defer", reassessment = "defer" },
+            worksheets = new { initial = sheet, reassessment = sheet }
+        };
+        const string url = "/api/attempts/hirac";
+        var first = await host.Client.PostAsJsonAsync(url, payload);
+        first.EnsureSuccessStatusCode();
+        var confirmation = await first.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("practice", confirmation.GetProperty("assessment").GetProperty("mode").GetString());
+        Assert.False(confirmation.GetProperty("assessment").TryGetProperty("passes", out _));
+        var replay = await host.Client.PostAsJsonAsync(url, payload);
+        Assert.Equal(confirmation.GetProperty("attemptId").GetGuid(), (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("attemptId").GetGuid());
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync(url, payload with { eventId = "rain" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync(url, payload with { eventId = "rain", clientAttemptId = Guid.NewGuid() })).StatusCode);
+        await host.AddStudentAsync(org, "Second learner");
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{url}/{payload.clientAttemptId}")).StatusCode);
+        host.SignIn(await host.AddTeacherAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync($"{url}/{payload.clientAttemptId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync(url + "/rubric/work_at_height")).StatusCode);
+    }
+
+    [LocalPostgresFact]
+    public async Task HeightChecklistIsAvailableForPracticeOnly()
+    {
+        await using var host = await ApiTestHost.StartAsync(environment: "Production");
+        var org = await host.AddOrganizationAsync();
+        await host.AddStudentAsync(org, "Checklist learner");
+        var rubric = await host.Client.GetFromJsonAsync<JsonElement>("/api/attempts/hirac/rubric/work_at_height");
+        Assert.Equal("wah_field_1", rubric.GetProperty("version").GetString());
+        Assert.False(rubric.GetProperty("published").GetBoolean());
+        var items = rubric.GetProperty("criteria").EnumerateArray().ToArray();
+        Assert.Equal(7, items.Select(x => x.GetProperty("area").GetString()).Distinct().Count());
+        Assert.Contains(items, x => x.GetProperty("essential").GetBoolean());
+    }
+
+    [LocalPostgresFact]
     public async Task RecoveryPreservesDraftAndRejectsOldDevice()
     {
         await using var host = await ApiTestHost.StartAsync();

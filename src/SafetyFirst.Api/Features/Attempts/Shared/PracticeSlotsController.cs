@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SafetyFirst.Api.Data;
+using SafetyFirst.Api.Features.Content;
 
 namespace SafetyFirst.Api.Features.Attempts;
 
@@ -14,6 +15,20 @@ public sealed record DraftRequest(Guid DeviceId, int AuthorityRevision, int Revi
 public sealed class PracticeSlotsController(SafetyFirstDbContext db, IWebHostEnvironment environment) : ControllerBase
 {
     private const string Module = "work_at_height";
+
+    [HttpGet("rubric/work_at_height")]
+    public async Task<IActionResult> Checklist(CancellationToken ct)
+    {
+        if (await AttemptHistory.GetLearnerIdAsync(db, User, ct) == null) return Forbid();
+        var rubric = await db.Set<RubricVersion>().AsNoTracking().SingleOrDefaultAsync(r =>
+            r.Id == Guid.Parse("6c2f422c-9c61-436e-b389-2bbc5c732570") && r.VersionLabel == "wah_field_1" && r.PublishedAt == null, ct);
+        if (rubric == null) return NotFound();
+        var criteria = await db.Set<RubricCriterion>().Where(c => c.RubricVersionId == rubric.Id)
+            .OrderBy(c => c.AreaCode).ThenBy(c => c.RequirementCode)
+            .Select(c => new { area = c.AreaCode, code = c.RequirementCode, c.Essential, c.EvaluationConfig, c.Explanation })
+            .ToListAsync(ct);
+        return Ok(new { version = rubric.VersionLabel, published = false, rubric.PassingRules, criteria });
+    }
 
     [HttpPost("setup")]
     public async Task<IActionResult> Setup(SetupRequest request, CancellationToken ct)
