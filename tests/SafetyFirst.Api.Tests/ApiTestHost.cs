@@ -39,7 +39,7 @@ internal sealed class ApiTestHost(
     public static async Task<ApiTestHost> StartAsync(string webOrigin = "https://web.example.test", string environment = "Testing", string fromEmail = "school@example.test", string? invitationTemplateId = null, string? resetTemplateId = null)
     {
         var port = ushort.Parse(Environment.GetEnvironmentVariable(LocalPostgresFactAttribute.PortVariable)!);
-        var connection = $"Host=127.0.0.1;Port={port};Database=safetyfirst_test;Username=safetyfirst_test;Password=safetyfirst_test";
+        var connection = $"Host=127.0.0.1;Port={port};Database=safetyfirst_test;Username=safetyfirst_test;Password=safetyfirst_test;Options=-c safetyfirst.synthetic_hot_work=on";
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             ApplicationName = typeof(Program).Assembly.GetName().Name,

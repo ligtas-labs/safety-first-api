@@ -302,6 +302,41 @@ namespace SafetyFirst.Api.Migrations
                     b.ToTable("criterion_results", (string)null);
                 });
 
+            modelBuilder.Entity("SafetyFirst.Api.Features.Attempts.PracticeSlot", b =>
+                {
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ModuleCode")
+                        .HasColumnType("text");
+
+                    b.Property<int>("AuthorityRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("BaselineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GuidedDraft")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("IndependentDraft")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid?>("LastIndependentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("LearnerId", "ModuleCode");
+
+                    b.ToTable("practice_slots", (string)null);
+                });
+
             modelBuilder.Entity("SafetyFirst.Api.Features.Classes.Classroom", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1006,6 +1041,15 @@ namespace SafetyFirst.Api.Migrations
                         .WithMany()
                         .HasForeignKey("CriterionId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SafetyFirst.Api.Features.Attempts.PracticeSlot", b =>
+                {
+                    b.HasOne("SafetyFirst.Api.Features.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
