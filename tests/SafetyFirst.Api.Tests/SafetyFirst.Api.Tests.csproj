@@ -22,4 +22,8 @@
     <None Update="Fixtures/hirac_*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="../../src/SafetyFirst.Api/Common/Email/Templates/*.html" Link="EmailTemplates/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

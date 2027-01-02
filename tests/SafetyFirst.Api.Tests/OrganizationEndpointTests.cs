@@ -14,7 +14,7 @@ public sealed class OrganizationEndpointTests
     [LocalPostgresFact]
     public async Task Configured_invitation_template_receives_variables_without_attachments()
     {
-        await using var fixture = await ApiTestHost.StartAsync(invitationTemplateId: "account-invitation");
+        await using var fixture = await ApiTestHost.StartAsync();
         var (manager, _) = await fixture.AddManagerAsync();
         fixture.SignIn(manager);
         var result = await fixture.Client.PostAsJsonAsync("/api/organization/invitations",
@@ -224,7 +224,7 @@ public sealed class OrganizationEndpointTests
     [LocalPostgresFact]
     public async Task Published_reset_template_preserves_the_signed_link()
     {
-        await using var fixture = await ApiTestHost.StartAsync(resetTemplateId: "password-reset");
+        await using var fixture = await ApiTestHost.StartAsync();
         const string payload = """
             {"event_id":"reset","event_type":"send.magic_link","user":{"email":"otp@example.test"},"event_data":{"link_type":"forget-password","link_url":"https://auth.example.test/?a=1&b=2"}}
             """;
@@ -402,7 +402,7 @@ public sealed class OrganizationEndpointTests
     [LocalPostgresFact]
     public async Task Moderator_handover_preserves_access_until_the_verified_replacement_accepts()
     {
-        await using var fixture = await ApiTestHost.StartAsync(invitationTemplateId: "account-invitation");
+        await using var fixture = await ApiTestHost.StartAsync();
         var client = fixture.Client;
         var (outgoing, school) = await fixture.AddManagerAsync();
         const string account = "/api/account";

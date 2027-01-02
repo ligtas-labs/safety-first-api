@@ -68,19 +68,12 @@ public sealed class AuthEmailController(IOptionsMonitor<JwtBearerOptions> authen
                 || string.IsNullOrWhiteSpace(eventId) || eventId.Length > 128) return BadRequest();
             var otp = type == "send.otp";
             var purpose = data.TryGetProperty(otp ? "otp_type" : "link_type", out var field) ? field.GetString() : null;
-            var name = purpose switch
-            {
-                "email-verification" => "email-verification",
-                "forget-password" => "password-reset",
-                "sign-in" or null => "sign-in",
-                _ => throw new JsonException()
-            };
             EmailMessage content = type switch
             {
                 "send.otp" when data.GetProperty("otp_code").GetString() is { Length: 6 } code
-                    && code.All(char.IsAsciiDigit) => new(name + "-code", new() { ["OTP_CODE"] = code }),
+                    && code.All(char.IsAsciiDigit) => ResendTemplates.Code(purpose, code),
                 "send.magic_link" when Uri.TryCreate(data.GetProperty("link_url").GetString(), UriKind.Absolute, out var link)
-                    && link.Scheme == "https" => new(name == "sign-in" ? "magic-link" : name, new() { ["LINK_URL"] = link.AbsoluteUri }),
+                    && link.Scheme == "https" => ResendTemplates.Link(purpose, link),
                 _ => throw new JsonException()
             };
             email = new(eventId, recipient, content);

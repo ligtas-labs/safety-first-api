@@ -67,12 +67,7 @@ public sealed partial class TeacherInvitationsController(SafetyFirstDbContext db
         await transaction.CommitAsync(ct);
         var link = new Uri(origin, "/invite#token=" + token);
         var role = isManager ? "Organization Moderator" : "Teacher";
-        var message = new EmailMessage("account-invitation", new()
-        {
-            ["ORGANIZATION_NAME"] = organizationName,
-            ["INVITATION_ROLE"] = role,
-            ["INVITATION_URL"] = link.AbsoluteUri
-        });
+        var message = ResendTemplates.Invitation(organizationName, role, link);
         if (!await mail.SendAsync(invitation.Email, message, invitation.Id.ToString(), ct))
             return await MarkDeliveryFailed(invitation, ct);
         return Accepted();
